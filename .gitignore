@@ -1,0 +1,16 @@
+backend/node_modules/
+.env
+.env.*
+!.env.example
+!.env.*.example
+*firebase-adminsdk*.json
+*service-account*.json
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/build/
+frontend/android/local.properties
+frontend/android/key.properties
+frontend/android/app/google-services.json
+.idea/
+.vscode/
