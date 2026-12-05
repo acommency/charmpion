@@ -6,6 +6,8 @@ import 'package:get_storage/get_storage.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
 import '../../app/data/api_service.dart';
+import '../../app/data/cart_service.dart';
+import '../shop/shop_ui.dart' show showError, message, Notice;
 import '../../app/theme/charmpion_theme.dart';
 
 class HomePage extends StatefulWidget {
@@ -20,9 +22,10 @@ class _HomePageState extends State<HomePage> {
   final search = TextEditingController();
   final scroll = ScrollController();
   final shopHeading = GlobalKey();
-  final cart = <Map<String, dynamic>>[].obs;
+  final cart = Get.find<CartService>().items;
   final products = <Map<String, dynamic>>[].obs;
   final loading = true.obs;
+  final loadError = RxnString();
   final selected = 0.obs;
   final activeSlide = 0.obs;
   static const pink = CharmpionPalette.cherry;
@@ -97,40 +100,14 @@ class _HomePageState extends State<HomePage> {
       : const Duration(milliseconds: 380);
 
   Future<void> load() async {
+    loading.value = true;
+    loadError.value = null;
     try {
       final data = await api.products(search: search.text.trim());
       products.assignAll(data.map((e) => Map<String, dynamic>.from(e)));
-    } catch (_) {
-      products.assignAll([
-        {
-          'id': 1,
-          'name': 'Daisy Dream',
-          'price': 89000,
-          'description': 'Charm hoa cúc handmade',
-          'image_url': images[0]
-        },
-        {
-          'id': 2,
-          'name': 'Pearl Cloud',
-          'price': 119000,
-          'description': 'Ngọc trai ánh sữa',
-          'image_url': images[1]
-        },
-        {
-          'id': 3,
-          'name': 'Berry Pop',
-          'price': 79000,
-          'description': 'Sắc đỏ mọng',
-          'image_url': images[2]
-        },
-        {
-          'id': 4,
-          'name': 'Moonlight',
-          'price': 99000,
-          'description': 'Lấp lánh dịu dàng',
-          'image_url': images[1]
-        },
-      ]);
+    } catch (error) {
+      products.clear();
+      loadError.value = message(error);
     } finally {
       loading.value = false;
     }
@@ -167,6 +144,8 @@ class _HomePageState extends State<HomePage> {
                         child: Padding(
                             padding: EdgeInsets.all(32),
                             child: CircularProgressIndicator(color: pink))))
+              else if (loadError.value != null)
+                SliverToBoxAdapter(child: Notice(loadError.value!, retry: load))
               else if (products.isEmpty)
                 const SliverToBoxAdapter(
                     child: Padding(
@@ -210,7 +189,7 @@ class _HomePageState extends State<HomePage> {
                   case 2:
                     Get.toNamed('/builder');
                   case 3:
-                    Get.toNamed('/login');
+                    Get.toNamed('/account');
                 }
               },
               destinations: const [
@@ -248,7 +227,7 @@ class _HomePageState extends State<HomePage> {
           const Spacer(),
           IconButton(
               tooltip: 'Tài khoản',
-              onPressed: () => Get.toNamed('/login'),
+              onPressed: () => Get.toNamed('/account'),
               icon: const Icon(Iconsax.user, color: CharmpionPalette.ink)),
           Stack(alignment: Alignment.topRight, children: [
             IconButton(
@@ -494,7 +473,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _productCard(Map<String, dynamic> product, int index) =>
       GestureDetector(
-        onTap: () => _add(product),
+        onTap: () => Get.toNamed('/products/${product['id']}'),
         child: Container(
           decoration: BoxDecoration(
               color: Colors.white,
@@ -544,8 +523,11 @@ class _HomePageState extends State<HomePage> {
                             child: Text(money(product['price']),
                                 style: const TextStyle(
                                     color: pink, fontWeight: FontWeight.w800))),
-                        const Icon(Iconsax.add_circle5,
-                            color: CharmpionPalette.deepSea, size: 23),
+                        IconButton(
+                            tooltip: 'Thêm vào giỏ',
+                            onPressed: () => _add(product),
+                            icon: const Icon(Iconsax.add_circle5,
+                                color: CharmpionPalette.deepSea, size: 23)),
                       ]),
                     ])),
           ]),
@@ -553,70 +535,17 @@ class _HomePageState extends State<HomePage> {
       );
 
   void _add(Map<String, dynamic> product) {
-    cart.add(product);
+    try {
+      Get.find<CartService>().add(product);
+    } catch (error) {
+      showError(error);
+      return;
+    }
     Get.snackbar('Đã thêm vào túi', '${product['name']} đang chờ bạn nhé',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: CharmpionPalette.clean,
         colorText: CharmpionPalette.ink);
   }
 
-  void _showCart() => Get.bottomSheet(
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: const BoxDecoration(
-              gradient: CharmpionPalette.mist,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-          child: SafeArea(child: Obx(() {
-            final items = List<Map<String, dynamic>>.of(cart);
-            return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Túi xinh của bạn',
-                      style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 12),
-                  if (items.isEmpty)
-                    const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 22),
-                        child: Text(
-                            'Túi đang trống, chọn một món thật xinh nhé!')),
-                  if (items.isNotEmpty) ...[
-                    Flexible(
-                        child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final product = items[index];
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('${product['name']}'),
-                          subtitle: Text(money(product['price'])),
-                          trailing: IconButton(
-                            tooltip: 'Xóa khỏi túi',
-                            onPressed: () => cart.removeAt(index),
-                            icon: const Icon(Iconsax.trash, color: pink),
-                          ),
-                        );
-                      },
-                    )),
-                    SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: () async {
-                            final items = cart.toList();
-                            Get.back();
-                            await Get.toNamed('/checkout', arguments: items);
-                          },
-                          style: FilledButton.styleFrom(
-                              backgroundColor: CharmpionPalette.deepSea,
-                              padding: const EdgeInsets.all(15)),
-                          child: const Text('Tiến hành đặt hàng'),
-                        )),
-                  ],
-                ]);
-          })),
-        ),
-        isScrollControlled: true,
-      );
+  void _showCart() => Get.toNamed('/cart');
 }

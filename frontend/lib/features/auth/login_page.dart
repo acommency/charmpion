@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import '../shop/shop_ui.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -16,6 +17,30 @@ class _LoginPageState extends State<LoginPage> {
   final register = false.obs;
   final busy = false.obs;
   final api = Get.find<ApiService>();
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    name.dispose();
+    super.dispose();
+  }
+
+  Future<void> google() async {
+    busy.value = true;
+    try {
+      await api.googleLogin();
+      if (api.user.value?['role'] == 'admin') {
+        Get.offAllNamed('/admin');
+      } else {
+        Get.back();
+      }
+    } catch (error) {
+      showError(error);
+    } finally {
+      busy.value = false;
+    }
+  }
+
   Future<void> submit() async {
     busy.value = true;
     try {
@@ -32,9 +57,7 @@ class _LoginPageState extends State<LoginPage> {
       }
       Get.snackbar('Xin chào!', 'Đăng nhập thành công.');
     } catch (e) {
-      Get.snackbar(
-          'Chưa thể đăng nhập', e.toString().replaceFirst('Exception: ', ''),
-          snackPosition: SnackPosition.BOTTOM);
+      showError(e);
     } finally {
       busy.value = false;
     }
@@ -75,7 +98,12 @@ class _LoginPageState extends State<LoginPage> {
                 onPressed: () => register.toggle(),
                 child: Text(register.value
                     ? 'Đã có tài khoản? Đăng nhập'
-                    : 'Bạn mới đến? Tạo tài khoản'))
+                    : 'Bạn mới đến? Tạo tài khoản')),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+                onPressed: busy.value ? null : google,
+                icon: const Icon(Icons.account_circle_outlined),
+                label: const Text('Tiếp tục với Google')),
           ])));
   Widget _field(TextEditingController c, String hint, {bool obscure = false}) =>
       Padding(

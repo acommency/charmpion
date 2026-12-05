@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:get/get.dart';
 
 class ApiService extends GetxService {
   static const _storage = FlutterSecureStorage();
   late final Dio dio;
+  final user = Rxn<Map<String, dynamic>>();
+  Future<void>? _googleInitialization;
   @override
   void onInit() {
     super.onInit();
@@ -22,15 +26,42 @@ class ApiService extends GetxService {
     }, onError: (error, handler) async {
       if (error.response?.statusCode == 401) {
         await _storage.delete(key: 'jwt');
-        Get.offAllNamed('/');
+        user.value = null;
       }
       handler.next(error);
     }));
+    unawaited(_restoreSession());
+  }
+
+  Future<void> _restoreSession() async {
+    if (await hasSession()) {
+      try {
+        await profile();
+      } catch (_) {
+        /* A network failure keeps the saved session available for retry. */
+      }
+    }
+  }
+
+  Future<bool> hasSession() async => (await _storage.read(key: 'jwt')) != null;
+  Future<bool> requireLogin() async {
+    if (await hasSession()) return true;
+    await Get.toNamed('/login');
+    return hasSession();
   }
 
   Future<void> saveToken(String token) =>
       _storage.write(key: 'jwt', value: token);
-  Future<void> signOut() => _storage.delete(key: 'jwt');
+  Future<void> signOut() async {
+    await _storage.delete(key: 'jwt');
+    user.value = null;
+    if (_googleInitialization != null) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
+  }
+
   Future<List<dynamic>> products({String search = ''}) async =>
       (await dio.get('/products',
               queryParameters: {if (search.isNotEmpty) 'search': search}))
@@ -39,7 +70,8 @@ class ApiService extends GetxService {
     final r = await dio
         .post('/auth/login', data: {'email': email, 'password': password});
     await saveToken(r.data['token']);
-    return Map<String, dynamic>.from(r.data['user']);
+    user.value = Map<String, dynamic>.from(r.data['user']);
+    return user.value!;
   }
 
   Future<Map<String, dynamic>> register(
@@ -47,11 +79,120 @@ class ApiService extends GetxService {
     final r = await dio.post('/auth/register',
         data: {'name': name, 'email': email, 'password': password});
     await saveToken(r.data['token']);
-    return Map<String, dynamic>.from(r.data['user']);
+    user.value = Map<String, dynamic>.from(r.data['user']);
+    return user.value!;
   }
 
-  Future<Map<String, dynamic>> createOrder(Map<String, dynamic> data) async =>
-      Map<String, dynamic>.from((await dio.post('/orders', data: data)).data);
+  Future<Map<String, dynamic>> createOrder(Map<String, dynamic> data,
+          {String? key}) async =>
+      Map<String, dynamic>.from((await dio.post('/orders',
+              data: data,
+              options:
+                  Options(headers: {if (key != null) 'Idempotency-Key': key})))
+          .data);
+
+  Future<Map<String, dynamic>> config() async =>
+      Map<String, dynamic>.from((await dio.get('/config')).data);
+  Future<Map<String, dynamic>> product(int id) async =>
+      Map<String, dynamic>.from((await dio.get('/products/$id')).data);
+  Future<Map<String, dynamic>> profile() async {
+    user.value = Map<String, dynamic>.from((await dio.get('/me')).data);
+    return user.value!;
+  }
+
+  Future<void> saveProfile(String name, String phone) async {
+    user.value = Map<String, dynamic>.from(
+        (await dio.patch('/me', data: {'name': name, 'phone': phone})).data);
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    await dio.post('/me/password',
+        data: {'current_password': current, 'new_password': next});
+    await profile();
+  }
+
+  Future<List<Map<String, dynamic>>> addresses() async =>
+      List<Map<String, dynamic>>.from(
+          (await dio.get('/me/addresses')).data['data']);
+  Future<void> saveAddress(Map<String, dynamic> data, {int? id}) async {
+    if (id == null) {
+      await dio.post('/me/addresses', data: data);
+    } else {
+      await dio.patch('/me/addresses/$id', data: data);
+    }
+  }
+
+  Future<void> deleteAddress(int id) async {
+    await dio.delete('/me/addresses/$id');
+  }
+
+  Future<List<Map<String, dynamic>>> coupons() async =>
+      List<Map<String, dynamic>>.from((await dio.get('/coupons')).data['data']);
+  Future<Map<String, dynamic>> quote(
+          List<Map<String, dynamic>> items, String code) async =>
+      Map<String, dynamic>.from((await dio.post('/checkout/quote',
+              data: {'items': items, 'coupon_code': code}))
+          .data);
+  Future<Map<String, dynamic>> orders({int page = 1, String? status}) async =>
+      Map<String, dynamic>.from((await dio.get('/orders', queryParameters: {
+        'page': page,
+        if (status != null) 'status': status
+      }))
+          .data);
+  Future<Map<String, dynamic>> order(int id) async =>
+      Map<String, dynamic>.from((await dio.get('/orders/$id')).data);
+  Future<void> cancelOrder(int id) async {
+    await dio.post('/orders/$id/cancel');
+  }
+
+  Future<void> receivedOrder(int id) async {
+    await dio.post('/orders/$id/received');
+  }
+
+  Future<Map<String, dynamic>> paymentLink(int id) async =>
+      Map<String, dynamic>.from((await dio.post('/orders/$id/payment',
+              options: Options(receiveTimeout: const Duration(seconds: 45))))
+          .data);
+  Future<Map<String, dynamic>> syncPayment(int id) async =>
+      Map<String, dynamic>.from(
+          (await dio.post('/orders/$id/payment/sync')).data);
+  Future<String> _googleToken() async {
+    final settings = await config();
+    final id = settings['google']['web_client_id'] as String?;
+    if (id == null || id.isEmpty) {
+      throw Exception('Cửa hàng chưa bật liên kết Google.');
+    }
+    _googleInitialization ??=
+        GoogleSignIn.instance.initialize(serverClientId: id);
+    await _googleInitialization;
+    if (!GoogleSignIn.instance.supportsAuthenticate()) {
+      throw Exception('Vui lòng sử dụng app Android để đăng nhập Google.');
+    }
+    final account = await GoogleSignIn.instance.authenticate();
+    final token = account.authentication.idToken;
+    if (token == null) {
+      throw Exception('Không lấy được xác thực Google. Hãy thử lại.');
+    }
+    return token;
+  }
+
+  Future<void> googleLogin() async {
+    final response = await dio
+        .post('/auth/google', data: {'id_token': await _googleToken()});
+    await saveToken(response.data['token']);
+    user.value = Map<String, dynamic>.from(response.data['user']);
+  }
+
+  Future<void> linkGoogle() async {
+    user.value = Map<String, dynamic>.from(
+        (await dio.post('/me/google', data: {'id_token': await _googleToken()}))
+            .data);
+  }
+
+  Future<void> unlinkGoogle(String password) async {
+    user.value = Map<String, dynamic>.from(
+        (await dio.delete('/me/google', data: {'password': password})).data);
+  }
 
   Future<Map<String, dynamic>> dashboard() async =>
       Map<String, dynamic>.from((await dio.get('/admin/dashboard')).data);
@@ -90,5 +231,10 @@ class ApiService extends GetxService {
 
   Future<void> confirmOrderPayment(int id) async {
     await dio.post('/admin/orders/$id/confirm-payment');
+  }
+
+  Future<void> saveShipment(int id, String carrier, String code) async {
+    await dio.post('/admin/orders/$id/shipment',
+        data: {'carrier': carrier, 'tracking_code': code});
   }
 }

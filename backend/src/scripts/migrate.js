@@ -1,0 +1,70 @@
+require('dotenv').config();
+const db = require('../config/db');
+
+async function migrate() {
+  const connection = await db.getConnection();
+  let locked = false;
+  try {
+    const [[lock]] = await connection.query("SELECT GET_LOCK('charmpion_migrations', 30) AS acquired");
+    if (lock.acquired !== 1) throw new Error('Could not acquire migration lock');
+    locked = true;
+    await connection.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB`);
+    const [[done]] = await connection.execute('SELECT version FROM schema_migrations WHERE version=?', ['002_customer_commerce']);
+    if (done) return;
+    async function column(table, name, definition) {
+      const [[existing]] = await connection.execute(`SELECT COLUMN_NAME FROM information_schema.columns
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?`, [table, name]);
+      if (!existing) await connection.query(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    }
+    await column('users', 'google_sub', 'VARCHAR(255) NULL UNIQUE');
+    await column('users', 'google_email', 'VARCHAR(190) NULL');
+    await column('users', 'avatar_url', 'VARCHAR(500) NULL');
+    await column('users', 'password_login_enabled', 'BOOLEAN NOT NULL DEFAULT TRUE');
+    await column('orders', 'subtotal_amount', 'DECIMAL(12,0) NOT NULL DEFAULT 0');
+    await column('orders', 'discount_amount', 'DECIMAL(12,0) NOT NULL DEFAULT 0');
+    await column('orders', 'coupon_code', 'VARCHAR(50) NULL');
+    await column('orders', 'idempotency_key', 'VARCHAR(64) NULL');
+    await column('orders', 'request_hash', 'CHAR(64) NULL');
+    await column('order_items', 'product_name', 'VARCHAR(180) NULL');
+    await column('coupons', 'max_discount', 'DECIMAL(12,0) NULL');
+    await column('coupons', 'max_uses', 'INT UNSIGNED NULL');
+    await column('payments', 'provider_reference', 'VARCHAR(190) NULL UNIQUE');
+    const [[index]] = await connection.query(`SELECT INDEX_NAME FROM information_schema.statistics
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='orders' AND INDEX_NAME='orders_user_idempotency' LIMIT 1`);
+    if (!index) await connection.query('CREATE UNIQUE INDEX orders_user_idempotency ON orders(user_id,idempotency_key)');
+    await connection.query(`CREATE TABLE IF NOT EXISTS payment_requests (
+      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      order_id BIGINT UNSIGNED NOT NULL UNIQUE,
+      provider_order_code BIGINT UNSIGNED NOT NULL UNIQUE,
+      payment_link_id VARCHAR(100) NULL UNIQUE,
+      checkout_url VARCHAR(500), qr_code TEXT,
+      account_number VARCHAR(100), account_name VARCHAR(190), bank_bin VARCHAR(20),
+      description VARCHAR(100), provider_status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+      last_checked_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(order_id) REFERENCES orders(id)
+    ) ENGINE=InnoDB`);
+    await connection.query('UPDATE orders SET subtotal_amount=total_amount WHERE subtotal_amount=0');
+    await connection.query(`UPDATE order_items oi JOIN products p ON p.id=oi.product_id
+      SET oi.product_name=p.name WHERE oi.product_name IS NULL`);
+    await connection.query(`INSERT INTO order_status_history(order_id,status,note,created_at)
+      SELECT o.id,o.status,'Trạng thái đơn hàng hiện tại',o.created_at FROM orders o
+      WHERE NOT EXISTS(SELECT 1 FROM order_status_history h WHERE h.order_id=o.id)`);
+    await connection.query(`INSERT IGNORE INTO coupons
+      (code,discount_type,discount_value,min_order,max_discount,expires_at)
+      VALUES ('WELCOME10','percent',10,99000,30000,DATE_ADD(NOW(),INTERVAL 180 DAY)),
+             ('CHARM20K','amount',20000,199000,NULL,DATE_ADD(NOW(),INTERVAL 180 DAY))`);
+    await connection.execute('INSERT INTO schema_migrations(version) VALUES (?)', ['002_customer_commerce']);
+  } finally {
+    if (locked) await connection.query("SELECT RELEASE_LOCK('charmpion_migrations')");
+    connection.release();
+  }
+}
+
+if (require.main === module) {
+  migrate().then(() => console.log('Database migrations complete.'))
+    .catch(error => { console.error(error.message); process.exitCode = 1; })
+    .finally(() => db.end());
+}
+module.exports = migrate;

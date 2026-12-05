@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'data/api_service.dart';
+import 'data/cart_service.dart';
 import 'routes/pages.dart';
 import 'theme/charmpion_theme.dart';
 
@@ -12,6 +13,7 @@ class CharmpionApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         initialBinding: BindingsBuilder(() {
           Get.put<ApiService>(ApiService(), permanent: true);
+          Get.put<CartService>(CartService(), permanent: true);
         }),
         theme: ThemeData(
           useMaterial3: true,

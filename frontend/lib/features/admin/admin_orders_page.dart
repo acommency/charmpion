@@ -150,6 +150,41 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
     if (approved == true && mounted) await _update(action);
   }
 
+  Future<void> _shipment(Map<String, dynamic> data) async {
+    final carrier =
+        TextEditingController(text: '${data['shipment']?['carrier'] ?? ''}');
+    final code = TextEditingController(
+        text: '${data['shipment']?['tracking_code'] ?? ''}');
+    final saved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+              title: const Text('Thông tin vận chuyển'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                    controller: carrier,
+                    decoration:
+                        const InputDecoration(labelText: 'Đơn vị vận chuyển')),
+                TextField(
+                    controller: code,
+                    decoration: const InputDecoration(labelText: 'Mã vận đơn'))
+              ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Quay lại')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Lưu'))
+              ],
+            ));
+    if (saved == true) {
+      await _update(() =>
+          api.saveShipment(widget.id, carrier.text.trim(), code.text.trim()));
+    }
+    carrier.dispose();
+    code.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Chi tiết đơn hàng'), actions: [
@@ -216,6 +251,9 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
               ),
           ]),
           _panel('Thanh toán', [
+            if (data['coupon_code'] != null)
+              Text(
+                  'Voucher ${data['coupon_code']}: -${adminMoney(data['discount_amount'])}'),
             Text(
                 '${vietqr ? 'Chuyển khoản VietQR' : 'COD'} · ${paymentStatuses[data['payment_status']]}'),
             if (data['can_confirm_payment'] == true)
@@ -230,6 +268,15 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
                 child: Text(paymentAction),
               ),
           ]),
+          if (['packing', 'shipping'].contains(data['status']))
+            _panel('Vận chuyển', [
+              if (data['shipment'] != null)
+                Text(
+                    '${data['shipment']['carrier']} · ${data['shipment']['tracking_code']}'),
+              OutlinedButton(
+                  onPressed: busy ? null : () => _shipment(data),
+                  child: const Text('Cập nhật vận đơn')),
+            ]),
           if (statuses.isNotEmpty)
             _panel('Xử lý đơn', [
               Wrap(spacing: 8, runSpacing: 8, children: [

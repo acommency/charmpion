@@ -169,7 +169,7 @@ router.get('/orders/:id', route(async (req, res) => {
   const id = idSchema.parse(req.params.id);
   const [[order]] = await db.execute(`
     SELECT id, order_code, shipping_name, shipping_phone, shipping_address,
-      total_amount, status, payment_method, payment_status, created_at
+      total_amount, subtotal_amount, discount_amount, coupon_code, status, payment_method, payment_status, created_at
     FROM orders WHERE id = ?
   `, [id]);
   if (!order) throw httpError(404, 'Không tìm thấy đơn hàng.');
@@ -182,13 +182,14 @@ router.get('/orders/:id', route(async (req, res) => {
     SELECT status, note, created_at FROM order_status_history
     WHERE order_id = ? ORDER BY id DESC
   `, [id]);
+  const [[shipment]] = await db.execute('SELECT carrier,tracking_code FROM shipments WHERE order_id=? ORDER BY id DESC LIMIT 1', [id]);
   res.json({
-    ...order, items, history,
+    ...order, items, history, shipment: shipment || null,
     next_statuses: transitions[order.status].filter(status =>
       !(status === 'cancelled' && order.payment_status === 'paid') &&
       !(status === 'shipping' && order.payment_method === 'vietqr' && order.payment_status !== 'paid'),
     ),
-    can_confirm_payment: order.payment_status === 'unpaid' &&
+    can_confirm_payment: order.payment_method === 'cod' && order.payment_status === 'unpaid' &&
       order.status !== 'cancelled' &&
       (order.payment_method === 'vietqr' || ['shipping', 'completed'].includes(order.status)),
   });
@@ -239,6 +240,7 @@ router.post('/orders/:id/confirm-payment', route(async (req, res) => {
     `, [id]);
     if (!order) throw httpError(404, 'Không tìm thấy đơn hàng.');
     if (order.payment_status === 'paid') return;
+    if (order.payment_method === 'vietqr') throw httpError(409, 'Thanh toán QR được xác nhận tự động từ payOS.');
     if (order.status === 'cancelled' || order.payment_status !== 'unpaid' ||
         (order.payment_method === 'cod' && !['shipping', 'completed'].includes(order.status))) {
       throw httpError(409, 'Đơn này chưa thể xác nhận thanh toán.');
@@ -250,6 +252,21 @@ router.post('/orders/:id/confirm-payment', route(async (req, res) => {
     `, [id, order.payment_method, order.total_amount, req.user.id]);
   });
   res.json({ payment_status: 'paid' });
+}));
+
+router.post('/orders/:id/shipment', route(async (req, res) => {
+  const id = idSchema.parse(req.params.id);
+  const data = z.object({ carrier: z.string().trim().min(2).max(80), tracking_code: z.string().trim().min(2).max(100) }).parse(req.body);
+  await transaction(async connection => {
+    const [[order]] = await connection.execute('SELECT status FROM orders WHERE id=? FOR UPDATE', [id]);
+    if (!order) throw httpError(404, 'Không tìm thấy đơn hàng.');
+    if (!['packing','shipping'].includes(order.status)) throw httpError(409, 'Chỉ cập nhật vận đơn khi đang đóng gói hoặc giao hàng.');
+    const [[existing]] = await connection.execute('SELECT id FROM shipments WHERE order_id=? ORDER BY id DESC LIMIT 1', [id]);
+    if (existing) await connection.execute('UPDATE shipments SET carrier=?,tracking_code=? WHERE id=?', [data.carrier,data.tracking_code,existing.id]);
+    else await connection.execute('INSERT INTO shipments(order_id,carrier,tracking_code,shipped_at) VALUES (?,?,?,NOW())', [id,data.carrier,data.tracking_code]);
+    await connection.execute('INSERT INTO order_status_history(order_id,status,note,changed_by) VALUES (?,?,?,?)', [id,order.status,`Vận chuyển: ${data.carrier}. Mã vận đơn: ${data.tracking_code}`,req.user.id]);
+  });
+  res.json({ success: true });
 }));
 
 module.exports = router;

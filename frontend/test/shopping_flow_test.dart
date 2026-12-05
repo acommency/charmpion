@@ -1,0 +1,222 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:charmpion/app/data/api_service.dart';
+import 'package:charmpion/app/data/cart_service.dart';
+import 'package:charmpion/features/cart/checkout_page.dart';
+import 'package:charmpion/features/shop/product_page.dart';
+import 'package:charmpion/features/orders/payment_page.dart';
+import 'package:charmpion/features/orders/orders_page.dart';
+
+class MemoryCart extends CartService {
+  @override
+  // This test double intentionally bypasses storage initialization.
+  // ignore: must_call_super
+  void onInit() {} // No disk writes during widget tests.
+}
+
+class ShopApi extends ApiService {
+  ShopApi() {
+    user.value = {
+      'name': 'Khách thử',
+      'phone': '0901234567',
+      'email': 'test@example.com'
+    };
+  }
+  late Completer<Map<String, dynamic>> created;
+  int calls = 0, syncs = 0;
+  Map<String, dynamic>? submitted;
+  @override
+  // This test double intentionally bypasses production network initialization.
+  // ignore: must_call_super
+  void onInit() {}
+  @override
+  Future<List<Map<String, dynamic>>> addresses() async => [];
+  @override
+  Future<Map<String, dynamic>> config() async => {
+        'payments': {'payos_enabled': false}
+      };
+  @override
+  Future<Map<String, dynamic>> product(int id) async => {
+        'id': id,
+        'name': 'Daisy Dream',
+        'description': 'Mô tả thật từ API',
+        'price': 89000,
+        'stock': 5,
+        'images': <String>[]
+      };
+  @override
+  Future<Map<String, dynamic>> quote(
+          List<Map<String, dynamic>> items, String code) async =>
+      {
+        'subtotal_amount': 178000,
+        'discount_amount': code.isEmpty ? 0 : 17800,
+        'total_amount': code.isEmpty ? 178000 : 160200,
+        'coupon_code': code.isEmpty ? null : 'WELCOME10'
+      };
+  @override
+  Future<Map<String, dynamic>> createOrder(Map<String, dynamic> data,
+      {String? key}) {
+    created = Completer<Map<String, dynamic>>();
+    calls++;
+    submitted = data;
+    return created.future;
+  }
+
+  @override
+  Future<Map<String, dynamic>> order(int id) async => {
+        'id': id,
+        'order_code': 'CHTEST',
+        'total_amount': 178000,
+        'payment_status': 'unpaid',
+        'subtotal_amount': 178000,
+        'discount_amount': 0,
+        'coupon_code': null,
+        'status': 'pending',
+        'payment_method': 'cod',
+        'shipping_name': 'Khách thử',
+        'shipping_phone': '0901234567',
+        'shipping_address': '12 Đường kiểm thử',
+        'items': [
+          {'name': 'Daisy Dream', 'quantity': 2, 'unit_price': 89000}
+        ],
+        'history': [
+          {
+            'status': 'pending',
+            'note': 'Đã tạo đơn',
+            'created_at': '2026-12-05T00:00:00Z'
+          }
+        ],
+        'can_cancel': true,
+        'can_confirm_received': false
+      };
+  @override
+  Future<Map<String, dynamic>> paymentLink(int id) async => {
+        'checkout_url': 'https://pay.payos.vn/web/test',
+        'description': 'CHTEST'
+      };
+  @override
+  Future<Map<String, dynamic>> syncPayment(int id) async {
+    syncs++;
+    return order(id);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ShopApi api;
+  late MemoryCart cart;
+  setUp(() {
+    Get.testMode = true;
+    api = ShopApi();
+    cart = MemoryCart();
+    Get.put<ApiService>(api);
+    Get.put<CartService>(cart);
+  });
+  tearDown(() {
+    Get.reset();
+  });
+  Future<void> closeScreen(WidgetTester tester) async {
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  }
+
+  Future<void> screen(WidgetTester tester, String path, Widget page) async {
+    tester.view.physicalSize = const Size(390, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(GetMaterialApp(initialRoute: path, getPages: [
+      GetPage(name: '/products/:id', page: () => page),
+      GetPage(name: '/checkout', page: () => page),
+      GetPage(name: '/payment/:id', page: () => page),
+      GetPage(name: '/order-check/:id', page: () => page),
+      GetPage(
+          name: '/orders/:id',
+          page: () => const Scaffold(body: Text('Đơn đã lưu'))),
+    ]));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+      'product details show the API description before adding a quantity to the cart',
+      (tester) async {
+    await screen(tester, '/products/1', const ProductPage());
+    expect(find.text('Mô tả thật từ API'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add_circle_outline));
+    await tester.pump();
+    await tester.tap(find.text('Thêm vào giỏ'));
+    await tester.pump();
+    expect(cart.items.single['quantity'], 2);
+    await closeScreen(tester);
+  });
+  testWidgets(
+      'checkout validates delivery, applies voucher and submits only once while busy',
+      (tester) async {
+    cart.items.add({
+      'id': 1,
+      'name': 'Daisy Dream',
+      'price': 89000,
+      'stock': 5,
+      'quantity': 2
+    });
+    await screen(tester, '/checkout', const CheckoutPage());
+    await tester.ensureVisible(find.text('Đặt hàng COD'));
+    await tester.tap(find.text('Đặt hàng COD'));
+    await tester.pump();
+    expect(api.calls, 0);
+    expect(find.text('Vui lòng nhập đầy đủ thông tin.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Địa chỉ đầy đủ'),
+        '12 Đường kiểm thử');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Nhập mã giảm giá'), 'WELCOME10');
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bỏ mã WELCOME10'), findsOneWidget);
+    await tester.ensureVisible(find.text('Đặt hàng COD'));
+    await tester.tap(find.text('Đặt hàng COD'));
+    await tester.pump();
+    await tester.tap(find.text('Đang tạo đơn...'));
+    await tester.pump();
+    expect(api.calls, 1);
+    expect(api.submitted!['expected_total'], 160200);
+    expect(api.submitted!['items'], [
+      {'product_id': 1, 'quantity': 2}
+    ]);
+    api.created.complete({'id': 1, 'order_code': 'CHTEST'});
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Đơn đã lưu'), findsOneWidget);
+    expect(cart.items, isEmpty);
+    await closeScreen(tester);
+  });
+  testWidgets('checking an unpaid QR order never displays payment success',
+      (tester) async {
+    await screen(tester, '/payment/1', const PaymentPage());
+    await tester.tap(find.text('Kiểm tra thanh toán'));
+    await tester.pumpAndSettle();
+    expect(api.syncs, 1);
+    expect(find.text('Đang chờ thanh toán'), findsOneWidget);
+    expect(find.text('Thanh toán thành công'), findsNothing);
+    await closeScreen(tester);
+  });
+  testWidgets('order cancellation stays above Android system navigation',
+      (tester) async {
+    await screen(tester, '/order-check/1', const OrderDetailPage());
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 44);
+    addTearDown(tester.view.resetViewPadding);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Hủy đơn hàng'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    final button =
+        tester.getRect(find.widgetWithText(OutlinedButton, 'Hủy đơn hàng'));
+    expect(button.bottom, lessThanOrEqualTo(800));
+    await closeScreen(tester);
+  });
+}
