@@ -282,4 +282,6 @@ router.post('/orders/:id/shipment', route(async (req, res) => {
   res.json({ success: true });
 }));
 
+router.use(require('./admin-store'));
+
 module.exports = router;

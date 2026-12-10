@@ -96,10 +96,26 @@ async function ordersAndNotifications(connection, { column, index }) {
   await index('notifications', 'notifications_user_created', 'CREATE INDEX notifications_user_created ON notifications(user_id,id)');
 }
 
+async function adminAndSecurity(connection, { column }) {
+  await column('users', 'is_locked', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await connection.query(`CREATE TABLE IF NOT EXISTS password_resets (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    code_hash CHAR(64) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX password_resets_user (user_id,id),
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+}
+
 const steps = [
   ['002_customer_commerce', customerCommerce],
   ['003_shop_features', shopFeatures],
   ['004_orders_and_notifications', ordersAndNotifications],
+  ['005_admin_and_security', adminAndSecurity],
 ];
 
 if (require.main === module) {

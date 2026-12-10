@@ -1,3 +1,4 @@
+import 'admin_store_pages.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -87,6 +88,31 @@ class _AdminPageState extends State<AdminPage> {
                           icon:
                               const Icon(Icons.receipt_long_outlined, size: 18),
                           label: const Text('Đơn hàng'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _open(const AdminCategoriesPage()),
+                          icon: const Icon(Icons.category_outlined, size: 18),
+                          label: const Text('Danh mục'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _open(const AdminBannersPage()),
+                          icon: const Icon(Icons.view_carousel_outlined, size: 18),
+                          label: const Text('Banner'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _open(const AdminCouponsPage()),
+                          icon: const Icon(Icons.local_offer_outlined, size: 18),
+                          label: const Text('Voucher'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _open(const AdminUsersPage()),
+                          icon: const Icon(Icons.people_outline, size: 18),
+                          label: const Text('Khách hàng'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _open(const AdminReviewsPage()),
+                          icon: const Icon(Icons.star_outline, size: 18),
+                          label: const Text('Đánh giá'),
                         ),
                       ]),
                     ]),

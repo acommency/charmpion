@@ -18,7 +18,7 @@ const app = require('../src/app');
 const db = require('../src/config/db');
 const migrate = require('../src/scripts/migrate');
 const payments = require('../src/services/payments');
-let root, token, otherToken, userId, customerOrder, qrOrder, payos, remote;
+let root, token, otherToken, adminToken, adminId, userId, customerOrder, qrOrder, payos, remote;
 const body = { items: [{ product_id: 1, quantity: 2 }], shipping_name: 'Khách kiểm thử', shipping_phone: '0901234567', shipping_address: '12 Đường kiểm thử, TP HCM', payment_method: 'cod' };
 const headers = () => ({ Authorization: `Bearer ${token}` });
 function create(data = {}, key = randomUUID()) {
@@ -38,6 +38,9 @@ beforeAll(async () => {
   token = a.body.token; userId = a.body.user.id;
   const b = await request(app).post('/api/v1/auth/register').send({ name:'Khách B', email:'customer-b@charmpion.test', password:'TestPassword123' }).expect(201);
   otherToken = b.body.token;
+  const c = await request(app).post('/api/v1/auth/register').send({ name:'Quản trị', email:'admin@charmpion.test', password:'TestPassword123' }).expect(201);
+  adminId = c.body.user.id; await db.execute("UPDATE users SET role='admin' WHERE id=?", [adminId]);
+  adminToken = (await request(app).post('/api/v1/auth/login').send({ email:'admin@charmpion.test', password:'TestPassword123' }).expect(200)).body.token;
   payos = payments.getClient();
   jest.spyOn(payos.paymentRequests, 'create').mockImplementation(async data => ({ ...data, paymentLinkId:'test-link', checkoutUrl:'https://pay.payos.vn/web/test-link', qrCode:'test-qr', status:'PENDING' }));
   jest.spyOn(payos.paymentRequests, 'get').mockImplementation(async () => remote);
@@ -141,7 +144,6 @@ test('Google endpoints fail honestly until configured', async () => {
 });
 
 test('shipping details and actual order updates reach the customer timeline', async () => {
-  const adminToken=require('jsonwebtoken').sign({id:userId,role:'admin'},process.env.JWT_SECRET);
   const adminHeaders={Authorization:`Bearer ${adminToken}`};
   await request(app).patch(`/api/v1/admin/orders/${qrOrder.id}/status`).set(headers()).send({status:'packing'}).expect(403);
   await request(app).patch(`/api/v1/admin/orders/${qrOrder.id}/status`).set(adminHeaders).send({status:'packing'}).expect(200);
@@ -249,7 +251,6 @@ test('Charm Studio designs are priced by the server and can be ordered', async (
 });
 test('order updates create in-app notifications that only the owner can read', async () => {
   const order=(await create().expect(201)).body;
-  const adminToken=require('jsonwebtoken').sign({id:userId,role:'admin'},process.env.JWT_SECRET);
   await request(app).patch(`/api/v1/admin/orders/${order.id}/status`).set({Authorization:`Bearer ${adminToken}`}).send({status:'confirmed'}).expect(200);
   let list=(await request(app).get('/api/v1/notifications').set(headers()).expect(200)).body;
   expect(list.data[0].title).toBe('Đơn hàng đã được xác nhận'); expect(list.data[0].order_id).toBe(order.id);
@@ -267,8 +268,54 @@ test('an admin cancelling an unpaid QR order also closes its payOS link', async 
   payos.paymentRequests.create.mockImplementationOnce(async data=>({...data,paymentLinkId:'test-link-admin-cancel',checkoutUrl:'https://pay.payos.vn/web/test-link-2',qrCode:'test-qr',status:'PENDING'}));
   await request(app).post(`/api/v1/orders/${order.id}/payment`).set(headers()).expect(200);
   payos.paymentRequests.cancel.mockClear();
-  const adminToken=require('jsonwebtoken').sign({id:userId,role:'admin'},process.env.JWT_SECRET);
   await request(app).patch(`/api/v1/admin/orders/${order.id}/status`).set({Authorization:`Bearer ${adminToken}`}).send({status:'cancelled'}).expect(200);
   expect(payos.paymentRequests.cancel).toHaveBeenCalledTimes(1);
   expect((await request(app).get(`/api/v1/orders/${order.id}`).set(headers())).body.status).toBe('cancelled');
+});
+test('admins manage categories, banners and vouchers, and every change is audited', async () => {
+  const admin={Authorization:`Bearer ${adminToken}`};
+  await request(app).get('/api/v1/admin/categories').set(headers()).expect(403);
+  const category=(await request(app).post('/api/v1/admin/categories').set(admin).send({name:'Hoa tai đá',sort_order:50}).expect(201)).body;
+  expect(category.slug).toBe('hoa-tai-da');
+  await request(app).post('/api/v1/admin/categories').set(admin).send({name:'Trùng',slug:'hoa-tai-da'}).expect(409);
+  await request(app).patch(`/api/v1/admin/categories/${category.id}`).set(admin).send({is_active:false}).expect(200);
+  expect((await request(app).get('/api/v1/categories')).body.data.some(c=>c.id===category.id)).toBe(false);
+  await request(app).post('/api/v1/admin/banners').set(admin).send({image_url:'javascript:alert(1)'}).expect(400);
+  await request(app).post('/api/v1/admin/banners').set(admin).send({image_url:'https://example.com/a.jpg',target_url:'https://evil.test'}).expect(400);
+  const banner=(await request(app).post('/api/v1/admin/banners').set(admin).send({title:'Sale',image_url:'https://example.com/a.jpg',target_url:'product:2',sort_order:0}).expect(201)).body;
+  expect((await request(app).get('/api/v1/banners')).body.data[0].id).toBe(banner.id);
+  await request(app).patch(`/api/v1/admin/banners/${banner.id}`).set(admin).send({is_active:false}).expect(200);
+  expect((await request(app).get('/api/v1/banners')).body.data.some(b=>b.id===banner.id)).toBe(false);
+  await request(app).delete(`/api/v1/admin/banners/${banner.id}`).set(admin).expect(200);
+  await request(app).post('/api/v1/admin/coupons').set(admin).send({code:'big',discount_type:'percent',discount_value:150}).expect(400);
+  const coupon=(await request(app).post('/api/v1/admin/coupons').set(admin).send({code:'summer15',discount_type:'percent',discount_value:15,max_discount:20000,expires_at:'2099-01-01T00:00:00Z'}).expect(201)).body;
+  await request(app).post('/api/v1/admin/coupons').set(admin).send({code:'SUMMER15',discount_type:'amount',discount_value:1000}).expect(409);
+  const quoted=(await request(app).post('/api/v1/checkout/quote').set(headers()).send({items:[{product_id:1,quantity:1}],coupon_code:'SUMMER15'}).expect(200)).body;
+  expect(quoted.discount_amount).toBe(13350);
+  await request(app).patch(`/api/v1/admin/coupons/${coupon.id}`).set(admin).send({discount_value:101}).expect(400);
+  await request(app).patch(`/api/v1/admin/coupons/${coupon.id}`).set(admin).send({is_active:false}).expect(200);
+  await request(app).post('/api/v1/checkout/quote').set(headers()).send({items:[{product_id:1,quantity:1}],coupon_code:'SUMMER15'}).expect(400);
+  const [[logs]]=await db.query('SELECT COUNT(*) AS total FROM admin_audit_logs WHERE admin_id=?',[adminId]);
+  expect(logs.total).toBeGreaterThanOrEqual(7);
+});
+test('admins can lock customers and change roles, but not their own account', async () => {
+  const admin={Authorization:`Bearer ${adminToken}`};
+  const users=(await request(app).get('/api/v1/admin/users?search=customer-b').set(admin).expect(200)).body.data;
+  expect(users).toHaveLength(1);
+  const b=users[0];
+  await request(app).patch(`/api/v1/admin/users/${adminId}`).set(admin).send({role:'customer'}).expect(409);
+  await request(app).patch(`/api/v1/admin/users/${b.id}`).set(admin).send({is_locked:true}).expect(200);
+  await request(app).get('/api/v1/orders').set('Authorization',`Bearer ${otherToken}`).expect(403);
+  await request(app).post('/api/v1/auth/login').send({email:'customer-b@charmpion.test',password:'TestPassword123'}).expect(403);
+  await request(app).patch(`/api/v1/admin/users/${b.id}`).set(admin).send({is_locked:false,role:'admin'}).expect(200);
+  await request(app).get('/api/v1/admin/categories').set('Authorization',`Bearer ${otherToken}`).expect(200);
+  await request(app).patch(`/api/v1/admin/users/${b.id}`).set(admin).send({role:'customer'}).expect(200);
+  await request(app).get('/api/v1/admin/categories').set('Authorization',`Bearer ${otherToken}`).expect(403);
+});
+test('admins can remove inappropriate reviews', async () => {
+  const admin={Authorization:`Bearer ${adminToken}`};
+  const reviews=(await request(app).get('/api/v1/admin/reviews').set(admin).expect(200)).body.data;
+  expect(reviews.length).toBeGreaterThan(0);
+  await request(app).delete(`/api/v1/admin/reviews/${reviews[0].id}`).set(admin).expect(200);
+  expect((await request(app).get(`/api/v1/products/${reviews[0].product_id}/reviews`)).body.data.some(r=>r.id===reviews[0].id)).toBe(false);
 });
