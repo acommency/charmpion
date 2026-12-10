@@ -319,3 +319,32 @@ test('admins can remove inappropriate reviews', async () => {
   await request(app).delete(`/api/v1/admin/reviews/${reviews[0].id}`).set(admin).expect(200);
   expect((await request(app).get(`/api/v1/products/${reviews[0].product_id}/reviews`)).body.data.some(r=>r.id===reviews[0].id)).toBe(false);
 });
+test('password reset codes work once, expire after five wrong guesses and never reveal accounts', async () => {
+  const mailer=require('../src/services/mailer');
+  const send=jest.spyOn(mailer,'send').mockResolvedValue(true);
+  await request(app).post('/api/v1/auth/register').send({name:'Quên mật khẩu',email:'forgot@charmpion.test',password:'OldPassword123'}).expect(201);
+  const unknown=await request(app).post('/api/v1/auth/forgot-password').send({email:'nobody@charmpion.test'}).expect(200);
+  expect(send).not.toHaveBeenCalled();
+  const known=await request(app).post('/api/v1/auth/forgot-password').send({email:'forgot@charmpion.test'}).expect(200);
+  expect(known.body.message).toBe(unknown.body.message);
+  const code=send.mock.calls[0][0].text.match(/\b(\d{6})\b/)[1];
+  const wrong=code==='000000'?'111111':'000000';
+  await request(app).post('/api/v1/auth/reset-password').send({email:'forgot@charmpion.test',code:wrong,new_password:'NewPassword123'}).expect(400);
+  const reset=await request(app).post('/api/v1/auth/reset-password').send({email:'forgot@charmpion.test',code,new_password:'NewPassword123'}).expect(200);
+  expect(reset.body.token).toBeTruthy();
+  await request(app).post('/api/v1/auth/reset-password').send({email:'forgot@charmpion.test',code,new_password:'OtherPassword123'}).expect(400);
+  await request(app).post('/api/v1/auth/login').send({email:'forgot@charmpion.test',password:'NewPassword123'}).expect(200);
+  send.mockClear();
+  await request(app).post('/api/v1/auth/forgot-password').send({email:'forgot@charmpion.test'}).expect(200);
+  const second=send.mock.calls[0][0].text.match(/\b(\d{6})\b/)[1];
+  const bad=second==='000000'?'111111':'000000';
+  for(let i=0;i<5;i++)await request(app).post('/api/v1/auth/reset-password').send({email:'forgot@charmpion.test',code:bad,new_password:'NewPassword123'}).expect(400);
+  await request(app).post('/api/v1/auth/reset-password').send({email:'forgot@charmpion.test',code:second,new_password:'NewPassword123'}).expect(400);
+  send.mockRestore();
+});
+test('repeated wrong passwords are rate limited per email', async () => {
+  await request(app).post('/api/v1/auth/register').send({name:'Bị khóa tạm',email:'brute@charmpion.test',password:'RightPassword123'}).expect(201);
+  for(let i=0;i<10;i++)await request(app).post('/api/v1/auth/login').send({email:'brute@charmpion.test',password:'wrong-password'}).expect(401);
+  await request(app).post('/api/v1/auth/login').send({email:'brute@charmpion.test',password:'RightPassword123'}).expect(429);
+  await request(app).post('/api/v1/auth/login').send({email:'customer-a@charmpion.test',password:'NewPassword123'}).expect(200);
+});

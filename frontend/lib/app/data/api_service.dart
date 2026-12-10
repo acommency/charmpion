@@ -137,6 +137,16 @@ class ApiService extends GetxService {
     return user.value!;
   }
 
+  Future<String> forgotPassword(String email) async =>
+      '${(await dio.post('/auth/forgot-password', data: {'email': email})).data['message']}';
+  Future<void> resetPassword(
+      String email, String code, String newPassword) async {
+    final r = await dio.post('/auth/reset-password',
+        data: {'email': email, 'code': code, 'new_password': newPassword});
+    await saveToken(r.data['token']);
+    user.value = Map<String, dynamic>.from(r.data['user']);
+  }
+
   Future<Map<String, dynamic>> createOrder(Map<String, dynamic> data,
           {String? key}) async =>
       Map<String, dynamic>.from((await dio.post('/orders',

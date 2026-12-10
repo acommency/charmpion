@@ -1,7 +1,9 @@
 const router = require('express').Router();
 const authRouter = require('express').Router();
 const bcrypt = require('bcrypt');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomInt, createHash, timingSafeEqual } = require('node:crypto');
+const rateLimit = require('express-rate-limit');
+const mailer = require('../services/mailer');
 const { z } = require('zod');
 const db = require('../config/db');
 const { idSchema, route, httpError, transaction } = require('../lib/http');
@@ -12,7 +14,19 @@ const email = z.string().trim().toLowerCase().email().max(190);
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{8,20}$/, 'Số điện thoại không hợp lệ.');
 const tokenSchema = z.object({ id_token: z.string().min(20).max(10000) });
 
-authRouter.post('/register', route(async (req, res) => {
+// Brute-force protection: failed sign-ins are limited per IP and email.
+const limited = (limit, message, options = {}) => rateLimit({
+  windowMs: 15 * 60 * 1000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { message }, ...options,
+});
+const emailKey = req => `${req.ip}|${String(req.body?.email || '').trim().toLowerCase().slice(0, 190)}`;
+const loginLimit = limited(10, 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.', { skipSuccessfulRequests: true, keyGenerator: emailKey });
+const signupLimit = limited(20, 'Có quá nhiều yêu cầu tạo tài khoản. Vui lòng thử lại sau.');
+const forgotLimit = limited(5, 'Bạn đã yêu cầu quá nhiều mã. Vui lòng thử lại sau 15 phút.', { keyGenerator: emailKey });
+const resetLimit = limited(10, 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau 15 phút.', { keyGenerator: emailKey });
+const hashCode = (userId, code) => createHash('sha256').update(`${userId}:${code}:${process.env.JWT_SECRET}`).digest('hex');
+
+authRouter.post('/register', signupLimit, route(async (req, res) => {
   const data = z.object({ name: z.string().trim().min(2).max(100), email, password }).parse(req.body);
   const hash = await bcrypt.hash(data.password, 12);
   try {
@@ -23,7 +37,7 @@ authRouter.post('/register', route(async (req, res) => {
     throw error;
   }
 }));
-authRouter.post('/login', route(async (req, res) => {
+authRouter.post('/login', loginLimit, route(async (req, res) => {
   const data = z.object({ email, password: z.string().min(1).max(200) }).parse(req.body);
   const [[user]] = await db.execute('SELECT id,password_hash,password_login_enabled FROM users WHERE email=?', [data.email]);
   if (!user || !user.password_login_enabled || !(await bcrypt.compare(data.password, user.password_hash))) {
@@ -31,7 +45,7 @@ authRouter.post('/login', route(async (req, res) => {
   }
   res.json(session(await profile(user.id)));
 }));
-authRouter.post('/google', route(async (req, res) => {
+authRouter.post('/google', signupLimit, route(async (req, res) => {
   const google = await verifyGoogle(tokenSchema.parse(req.body).id_token);
   const [[linked]] = await db.execute('SELECT id FROM users WHERE google_sub=?', [google.sub]);
   if (linked) return res.json(session(await profile(linked.id)));
@@ -48,6 +62,42 @@ authRouter.post('/google', route(async (req, res) => {
   }
 }));
 
+
+// Password reset with a 6-digit code sent by email. The response never says
+// whether an account exists, so the endpoint cannot be used to find customers.
+authRouter.post('/forgot-password', forgotLimit, route(async (req, res) => {
+  const data = z.object({ email }).parse(req.body);
+  const [[user]] = await db.execute('SELECT id,name,is_locked FROM users WHERE email=?', [data.email]);
+  if (user && !user.is_locked) {
+    const code = String(randomInt(0, 1000000)).padStart(6, '0');
+    await db.execute('UPDATE password_resets SET used_at=NOW() WHERE user_id=? AND used_at IS NULL', [user.id]);
+    await db.execute('INSERT INTO password_resets(user_id,code_hash,expires_at) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 15 MINUTE))', [user.id, hashCode(user.id, code)]);
+    await mailer.send({ to: data.email, subject: 'Mã đặt lại mật khẩu Charmpion',
+      text: `Xin chào ${user.name},\n\nMã đặt lại mật khẩu của bạn là ${code}. Mã có hiệu lực trong 15 phút.\nNếu bạn không yêu cầu, hãy bỏ qua email này.\n\nCharmpion` });
+  }
+  res.json({ message: 'Nếu email đã đăng ký, mã đặt lại mật khẩu đã được gửi. Hãy kiểm tra hộp thư.', email_enabled: mailer.configured() });
+}));
+authRouter.post('/reset-password', resetLimit, route(async (req, res) => {
+  const data = z.object({ email, code: z.string().trim().regex(/^\d{6}$/, 'Mã gồm 6 chữ số.'), new_password: password }).parse(req.body);
+  const invalid = () => httpError(400, 'Mã không đúng hoặc đã hết hạn. Hãy yêu cầu mã mới.');
+  const userId = await transaction(async connection => {
+    const [[user]] = await connection.execute('SELECT id,is_locked FROM users WHERE email=?', [data.email]);
+    if (!user || user.is_locked) throw invalid();
+    const [[reset]] = await connection.execute(`SELECT id,code_hash,attempts FROM password_resets WHERE user_id=? AND used_at IS NULL
+      AND expires_at>NOW() ORDER BY id DESC LIMIT 1 FOR UPDATE`, [user.id]);
+    if (!reset || reset.attempts >= 5) throw invalid();
+    const expected = Buffer.from(reset.code_hash, 'hex'), actual = Buffer.from(hashCode(user.id, data.code), 'hex');
+    if (!timingSafeEqual(expected, actual)) {
+      await connection.execute('UPDATE password_resets SET attempts=attempts+1 WHERE id=?', [reset.id]);
+      return null;
+    }
+    await connection.execute('UPDATE password_resets SET used_at=NOW() WHERE id=?', [reset.id]);
+    await connection.execute('UPDATE users SET password_hash=?,password_login_enabled=1 WHERE id=?', [await bcrypt.hash(data.new_password, 12), user.id]);
+    return user.id;
+  });
+  if (!userId) throw invalid();
+  res.json(session(await profile(userId)));
+}));
 router.get('/', route(async (req, res) => res.json(await profile(req.user.id))));
 router.patch('/', route(async (req, res) => {
   const data = z.object({ name: z.string().trim().min(2).max(100), phone: phone.or(z.literal('')).nullable() }).strict().parse(req.body);
