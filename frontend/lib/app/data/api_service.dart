@@ -287,6 +287,29 @@ class ApiService extends GetxService {
     await dio.post('/admin/orders/$id/confirm-payment');
   }
 
+  /// Store settings for administrators (categories, banners, vouchers,
+  /// customers, reviews) under `/admin/{resource}`.
+  Future<Map<String, dynamic>> adminList(String resource,
+          {int page = 1, String search = ''}) async =>
+      Map<String, dynamic>.from((await dio.get('/admin/$resource',
+              queryParameters: {
+            'page': page,
+            if (search.isNotEmpty) 'search': search
+          }))
+          .data);
+  Future<void> adminSave(String resource, Map<String, dynamic> data,
+      {int? id}) async {
+    if (id == null) {
+      await dio.post('/admin/$resource', data: data);
+    } else {
+      await dio.patch('/admin/$resource/$id', data: data);
+    }
+  }
+
+  Future<void> adminDelete(String resource, int id) async {
+    await dio.delete('/admin/$resource/$id');
+  }
+
   Future<void> saveShipment(int id, String carrier, String code) async {
     await dio.post('/admin/orders/$id/shipment',
         data: {'carrier': carrier, 'tracking_code': code});
