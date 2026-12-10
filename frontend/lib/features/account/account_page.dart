@@ -115,6 +115,12 @@ class _AccountPageState extends State<AccountPage> {
                                       trailing: const Icon(Icons.chevron_right),
                                       onTap: () => open('/orders')),
                                   ListTile(
+                                      leading:
+                                          const Icon(Icons.favorite_border),
+                                      title: const Text('Sản phẩm yêu thích'),
+                                      trailing: const Icon(Icons.chevron_right),
+                                      onTap: () => open('/wishlist')),
+                                  ListTile(
                                       leading: const Icon(
                                           Icons.local_offer_outlined),
                                       title: const Text('Voucher của tôi'),

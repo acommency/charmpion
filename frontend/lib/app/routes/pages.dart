@@ -10,6 +10,7 @@ import '../../features/cart/cart_page.dart';
 import '../../features/account/account_page.dart';
 import '../../features/account/addresses_page.dart';
 import '../../features/account/vouchers_page.dart';
+import '../../features/account/wishlist_page.dart';
 import '../../features/orders/orders_page.dart';
 import '../../features/orders/payment_page.dart';
 
@@ -28,6 +29,7 @@ class AppPages {
     GetPage(name: '/password', page: () => const PasswordPage()),
     GetPage(name: '/addresses', page: () => const AddressesPage()),
     GetPage(name: '/vouchers', page: () => const VouchersPage()),
+    GetPage(name: '/wishlist', page: () => const WishlistPage()),
     GetPage(name: '/orders', page: () => const OrdersPage()),
     GetPage(name: '/orders/:id', page: () => const OrderDetailPage()),
     GetPage(name: '/payment/:id', page: () => const PaymentPage()),

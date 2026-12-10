@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/data/cart_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import 'product_card.dart';
+import 'reviews.dart';
 import 'shop_ui.dart';
 
 class ProductPage extends StatefulWidget {
@@ -15,8 +17,119 @@ class ProductPage extends StatefulWidget {
 class _ProductPageState extends State<ProductPage> {
   final api = Get.find<ApiService>();
   late Future<Map<String, dynamic>> future =
-      api.product(int.parse(Get.parameters['id']!));
+      api.product(id);
+  late final int id = int.parse(Get.parameters['id']!);
   int quantity = 1;
+  Map<String, dynamic>? reviews;
+  Map<String, dynamic>? mine;
+
+  @override
+  void initState() {
+    super.initState();
+    loadReviews();
+  }
+
+  Future<void> loadReviews() async {
+    try {
+      final data = await api.productReviews(id);
+      Map<String, dynamic>? own;
+      if (api.user.value != null) own = await api.myReview(id);
+      if (mounted) {
+        setState(() {
+          reviews = data;
+          mine = own;
+        });
+      }
+    } catch (_) {
+      // Reviews are optional on this page; the product stays purchasable.
+    }
+  }
+
+  Future<void> writeReview(Map<String, dynamic> product) async {
+    if (await showReviewSheet(id, '${product['name']}',
+        existing: mine?['review'] as Map<String, dynamic>?)) {
+      Get.snackbar('Cảm ơn bạn!', 'Đánh giá của bạn đã được lưu.',
+          snackPosition: SnackPosition.BOTTOM);
+      setState(() => future = api.product(id));
+      await loadReviews();
+    }
+  }
+
+  Widget reviewSection(Map<String, dynamic> product) {
+    final summary = reviews?['summary'] as Map?;
+    final list = (reviews?['data'] as List?) ?? const [];
+    final count = (summary?['count'] as num?) ?? 0;
+    final average = (summary?['average'] as num?) ?? 0;
+    final canReview = mine?['can_review'] == true;
+    return ShopCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Expanded(
+            child: Text('Đánh giá sản phẩm',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+        if (canReview)
+          TextButton(
+              onPressed: () => writeReview(product),
+              child: Text(mine?['review'] == null ? 'Viết đánh giá' : 'Sửa')),
+      ]),
+      if (count == 0)
+        const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Chưa có đánh giá nào. Hãy là người đầu tiên sau khi nhận hàng nhé!',
+                style: TextStyle(color: CharmpionPalette.mutedInk)))
+      else ...[
+        Row(children: [
+          Text(average.toStringAsFixed(1),
+              style:
+                  const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Stars(average, size: 18),
+            Text('$count đánh giá',
+                style: const TextStyle(color: CharmpionPalette.mutedInk)),
+          ]),
+        ]),
+        const Divider(),
+        for (final review in list.take(5))
+          ReviewTile(Map<String, dynamic>.from(review as Map)),
+        if (list.length > 5)
+          TextButton(
+              onPressed: () => Get.bottomSheet(
+                  SafeArea(
+                      child: ListView(
+                          padding: const EdgeInsets.all(20),
+                          children: [
+                        Text('Tất cả $count đánh giá',
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.w800)),
+                        for (final review in list)
+                          ReviewTile(Map<String, dynamic>.from(review as Map)),
+                      ])),
+                  isScrollControlled: true,
+                  backgroundColor: CharmpionPalette.clean),
+              child: const Text('Xem tất cả đánh giá')),
+      ],
+    ]));
+  }
+
+  Widget relatedSection(List related) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+                padding: EdgeInsets.only(bottom: 10),
+                child: Text('Có thể bạn cũng thích',
+                    style:
+                        TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+            SizedBox(
+                height: 250,
+                child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: related.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) => ProductCard(
+                        Map<String, dynamic>.from(related[index] as Map),
+                        width: 160))),
+          ]);
   void add(Map<String, dynamic> product, {bool buy = false}) {
     try {
       Get.find<CartService>().add(product, quantity: quantity);
@@ -38,6 +151,7 @@ class _ProductPageState extends State<ProductPage> {
         final product = snapshot.data;
         return Scaffold(
             appBar: AppBar(title: const Text('Chi tiết sản phẩm'), actions: [
+              WishlistButton(id, filled: false, size: 22),
               IconButton(
                   tooltip: 'Giỏ hàng',
                   onPressed: () => Get.toNamed('/cart'),
@@ -47,7 +161,7 @@ class _ProductPageState extends State<ProductPage> {
                 ? (snapshot.hasError
                     ? Notice(message(snapshot.error),
                         retry: () => setState(() => future =
-                            api.product(int.parse(Get.parameters['id']!))))
+                            api.product(id)))
                     : const Center(child: CircularProgressIndicator()))
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
@@ -78,7 +192,9 @@ class _ProductPageState extends State<ProductPage> {
                                 fontSize: 24,
                                 fontWeight: FontWeight.w800,
                                 color: CharmpionPalette.cherry)),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
+                        RatingLine(product, compact: false),
+                        const SizedBox(height: 8),
                         Text((product['stock'] as num) > 0
                             ? 'Còn ${product['stock']} sản phẩm'
                             : 'Tạm hết hàng'),
@@ -118,6 +234,10 @@ class _ProductPageState extends State<ProductPage> {
                                   : null,
                               icon: const Icon(Icons.add_circle_outline))
                         ]),
+                        const SizedBox(height: 12),
+                        reviewSection(product),
+                        if ((product['related'] as List?)?.isNotEmpty == true)
+                          relatedSection(product['related'] as List),
                       ]),
             bottomNavigationBar: product == null
                 ? null

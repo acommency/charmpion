@@ -62,10 +62,52 @@ class ApiService extends GetxService {
     }
   }
 
-  Future<List<dynamic>> products({String search = ''}) async =>
-      (await dio.get('/products',
-              queryParameters: {if (search.isNotEmpty) 'search': search}))
+  Future<List<dynamic>> products(
+          {String search = '',
+          String? category,
+          String sort = 'newest',
+          int? minPrice,
+          int? maxPrice}) async =>
+      (await dio.get('/products', queryParameters: {
+        if (search.isNotEmpty) 'search': search,
+        if (category != null && category.isNotEmpty) 'category': category,
+        if (sort != 'newest') 'sort': sort,
+        if (minPrice != null) 'min_price': minPrice,
+        if (maxPrice != null) 'max_price': maxPrice,
+      }))
           .data['data'] as List<dynamic>;
+
+  Future<List<Map<String, dynamic>>> banners() async =>
+      List<Map<String, dynamic>>.from((await dio.get('/banners')).data['data']);
+
+  Future<Map<String, dynamic>> productReviews(int id) async =>
+      Map<String, dynamic>.from(
+          (await dio.get('/products/$id/reviews')).data);
+  Future<Map<String, dynamic>> myReview(int id) async =>
+      Map<String, dynamic>.from(
+          (await dio.get('/products/$id/my-review')).data);
+  Future<void> saveReview(int id, int rating, String comment) async {
+    await dio.post('/products/$id/reviews',
+        data: {'rating': rating, 'comment': comment});
+  }
+
+  Future<List<Map<String, dynamic>>> wishlist() async =>
+      List<Map<String, dynamic>>.from(
+          (await dio.get('/wishlist')).data['data']);
+  Future<void> addWishlist(int productId) async {
+    await dio.post('/wishlist', data: {'product_id': productId});
+  }
+
+  Future<void> removeWishlist(int productId) async {
+    await dio.delete('/wishlist/$productId');
+  }
+
+  Future<List<Map<String, dynamic>>> cart() async =>
+      List<Map<String, dynamic>>.from((await dio.get('/cart')).data['items']);
+  Future<List<Map<String, dynamic>>> saveCart(
+          List<Map<String, dynamic>> items) async =>
+      List<Map<String, dynamic>>.from(
+          (await dio.put('/cart', data: {'items': items})).data['items']);
   Future<Map<String, dynamic>> login(String email, String password) async {
     final r = await dio
         .post('/auth/login', data: {'email': email, 'password': password});

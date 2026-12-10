@@ -97,6 +97,18 @@ class ShopApi extends ApiService {
         'description': 'CHTEST'
       };
   @override
+  Future<Map<String, dynamic>> productReviews(int id) async => {
+        'summary': {'average': 4.5, 'count': 2},
+        'data': [
+          {'user_name': 'Lan', 'rating': 5, 'comment': 'Charm rất xinh'},
+          {'user_name': 'Minh', 'rating': 4, 'comment': ''},
+        ]
+      };
+  @override
+  Future<Map<String, dynamic>> myReview(int id) async =>
+      {'can_review': true, 'review': null};
+
+  @override
   Future<Map<String, dynamic>> syncPayment(int id) async {
     syncs++;
     return order(id);
@@ -152,6 +164,14 @@ void main() {
     await tester.tap(find.text('Thêm vào giỏ'));
     await tester.pump();
     expect(cart.items.single['quantity'], 2);
+    await closeScreen(tester);
+  });
+  testWidgets('product details list customer reviews and invite buyers to review',
+      (tester) async {
+    await screen(tester, '/products/1', const ProductPage());
+    expect(find.text('Charm rất xinh'), findsOneWidget);
+    expect(find.text('2 đánh giá'), findsOneWidget);
+    expect(find.text('Viết đánh giá'), findsOneWidget);
     await closeScreen(tester);
   });
   testWidgets(
