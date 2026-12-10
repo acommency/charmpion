@@ -88,9 +88,18 @@ async function shopFeatures(connection, { column, index }) {
   }
 }
 
+async function ordersAndNotifications(connection, { column, index }) {
+  const [[item]] = await connection.query(`SELECT IS_NULLABLE FROM information_schema.columns
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='order_items' AND COLUMN_NAME='product_id'`);
+  if (item.IS_NULLABLE === 'NO') await connection.query('ALTER TABLE order_items MODIFY product_id BIGINT UNSIGNED NULL');
+  await column('order_items', 'design_json', 'JSON NULL');
+  await index('notifications', 'notifications_user_created', 'CREATE INDEX notifications_user_created ON notifications(user_id,id)');
+}
+
 const steps = [
   ['002_customer_commerce', customerCommerce],
   ['003_shop_features', shopFeatures],
+  ['004_orders_and_notifications', ordersAndNotifications],
 ];
 
 if (require.main === module) {

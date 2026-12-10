@@ -140,4 +140,28 @@ memberRouter.put('/cart', route(async (req, res) => {
   res.json(await cartFor(req.user.id));
 }));
 
+// In-app notifications
+memberRouter.get('/notifications', route(async (req, res) => {
+  const { page } = z.object({ page: z.coerce.number().int().min(1).max(1000).default(1) }).parse(req.query);
+  const [data] = await db.execute(`SELECT id,title,body,order_id,is_read,created_at FROM notifications
+    WHERE user_id=? ORDER BY id DESC LIMIT 31 OFFSET ?`, [req.user.id, (page - 1) * 30]);
+  const [[unread]] = await db.execute('SELECT COUNT(*) AS total FROM notifications WHERE user_id=? AND is_read=0', [req.user.id]);
+  res.json({ data: data.slice(0, 30).map(n => ({ ...n, is_read: Boolean(n.is_read) })), has_more: data.length > 30, unread_count: Number(unread.total) });
+}));
+memberRouter.get('/notifications/unread-count', route(async (req, res) => {
+  const [[unread]] = await db.execute('SELECT COUNT(*) AS total FROM notifications WHERE user_id=? AND is_read=0', [req.user.id]);
+  res.json({ unread_count: Number(unread.total) });
+}));
+memberRouter.post('/notifications/read', route(async (req, res) => {
+  const { id } = z.object({ id: z.number().int().positive().safe().optional() }).parse(req.body || {});
+  if (id) await db.execute('UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?', [id, req.user.id]);
+  else await db.execute('UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0', [req.user.id]);
+  res.json({ success: true });
+}));
+
+publicRouter.get('/studio/catalog', (_req, res) => {
+  const studio = require('../services/studio');
+  res.json({ kinds: studio.kinds, charms: studio.charms, max_pieces: studio.MAX_PIECES });
+});
+
 module.exports = { publicShopRouter: publicRouter, memberShopRouter: memberRouter };

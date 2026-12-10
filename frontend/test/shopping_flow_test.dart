@@ -166,6 +166,31 @@ void main() {
     expect(cart.items.single['quantity'], 2);
     await closeScreen(tester);
   });
+  test('Charm Studio designs go to checkout as designs, not products', () {
+    cart.addDesign(
+        kind: 'bracelet',
+        name: 'Vòng tay tự thiết kế (2 charm)',
+        pieces: [0, 4],
+        charms: ['Tim yêu', 'Gấu bông'],
+        price: 119000);
+    cart.addDesign(
+        kind: 'bracelet',
+        name: 'Vòng tay tự thiết kế (2 charm)',
+        pieces: [0, 4],
+        charms: ['Tim yêu', 'Gấu bông'],
+        price: 119000);
+    cart.add({'id': 3, 'name': 'Daisy', 'price': 89000, 'stock': 5});
+    expect(cart.payload, [
+      {
+        'design': {
+          'kind': 'bracelet',
+          'pieces': [0, 4]
+        },
+        'quantity': 2
+      },
+      {'product_id': 3, 'quantity': 1},
+    ]);
+  });
   testWidgets('product details list customer reviews and invite buyers to review',
       (tester) async {
     await screen(tester, '/products/1', const ProductPage());

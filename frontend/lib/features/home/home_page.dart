@@ -7,6 +7,7 @@ import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
 import '../../app/data/api_service.dart';
 import '../../app/data/cart_service.dart';
+import '../../app/data/notification_service.dart';
 import '../shop/product_card.dart';
 import '../shop/shop_ui.dart' show message, Notice;
 import '../../app/theme/charmpion_theme.dart';
@@ -24,6 +25,7 @@ class _HomePageState extends State<HomePage> {
   final scroll = ScrollController();
   final shopHeading = GlobalKey();
   final cart = Get.find<CartService>().items;
+  final notices = Get.find<NotificationService>();
   final products = <Map<String, dynamic>>[].obs;
   final loading = true.obs;
   final loadError = RxnString();
@@ -273,10 +275,21 @@ class _HomePageState extends State<HomePage> {
                   letterSpacing: -1,
                   color: CharmpionPalette.ink)),
           const Spacer(),
-          IconButton(
-              tooltip: 'Tài khoản',
-              onPressed: () => Get.toNamed('/account'),
-              icon: const Icon(Iconsax.user, color: CharmpionPalette.ink)),
+          Badge(
+            isLabelVisible: notices.unread.value > 0,
+            label: Text('${notices.unread.value}'),
+            offset: const Offset(-6, 6),
+            child: IconButton(
+                tooltip: 'Thông báo',
+                onPressed: () async {
+                  if (await api.requireLogin()) {
+                    await Get.toNamed('/notifications');
+                    notices.refreshCount();
+                  }
+                },
+                icon: const Icon(Iconsax.notification,
+                    color: CharmpionPalette.ink)),
+          ),
           Stack(alignment: Alignment.topRight, children: [
             IconButton(
                 tooltip: 'Túi hàng',

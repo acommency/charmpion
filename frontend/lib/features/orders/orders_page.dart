@@ -351,8 +351,12 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                                   : () => Get.toNamed(
                                       '/products/${item['product_id']}'),
                               title: Text('${item['name']}'),
-                              subtitle: Text(
-                                  '${money(item['unit_price'])} × ${item['quantity']}'),
+                              subtitle: Text([
+                                if (item['design'] is Map &&
+                                    item['design']['charms'] is List)
+                                  'Charm: ${(item['design']['charms'] as List).join(', ')}',
+                                '${money(item['unit_price'])} × ${item['quantity']}'
+                              ].join('\n')),
                               trailing: data['status'] == 'completed' &&
                                       item['product_id'] != null
                                   ? TextButton(

@@ -31,6 +31,11 @@ class CartPage extends StatelessWidget {
                               onPressed: () => cart.items.removeAt(i),
                               icon: const Icon(Icons.delete_outline))
                         ]),
+                        if (cart.items[i]['design'] is Map)
+                          Text(
+                              'Charm: ${(cart.items[i]['design']['charms'] as List).join(', ')}',
+                              style: const TextStyle(
+                                  color: Colors.black54, fontSize: 13)),
                         Text(money(cart.items[i]['price'])),
                         Row(
                             mainAxisAlignment: MainAxisAlignment.end,

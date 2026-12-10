@@ -62,7 +62,7 @@ class CartService extends GetxService {
       _applyingServerCart = true;
       items.assignAll(merged.values);
       _applyingServerCart = false;
-      await api.saveCart(payload);
+      await api.saveCart(_serverPayload);
     } catch (_) {
       _applyingServerCart = false;
       // Offline: keep the local cart; the next change retries the upload.
@@ -72,7 +72,7 @@ class CartService extends GetxService {
   Future<void> _push() async {
     if (_applyingServerCart || _accountId == null) return;
     try {
-      await _api?.saveCart(payload);
+      await _api?.saveCart(_serverPayload);
     } catch (_) {
       // The local copy stays authoritative until the next successful sync.
     }
@@ -106,6 +106,29 @@ class CartService extends GetxService {
     }
   }
 
+  /// Adds a Charm Studio design. The server prices it again at checkout.
+  void addDesign(
+      {required String kind,
+      required String name,
+      required List<int> pieces,
+      required List<String> charms,
+      required int price}) {
+    final key = 'design:$kind:${pieces.join('-')}';
+    final index = items.indexWhere((item) => item['id'] == key);
+    if (index >= 0) {
+      quantity(index, ((items[index]['quantity'] as num?)?.toInt() ?? 1) + 1);
+      return;
+    }
+    items.add({
+      'id': key,
+      'name': name,
+      'price': price,
+      'stock': 20,
+      'quantity': 1,
+      'design': {'kind': kind, 'pieces': pieces, 'charms': charms},
+    });
+  }
+
   void quantity(int index, int value) {
     if (value <= 0) {
       items.removeAt(index);
@@ -117,10 +140,22 @@ class CartService extends GetxService {
   }
 
   List<Map<String, dynamic>> get payload => items
-      .map((item) => {
-            'product_id': int.parse('${item['id']}'),
-            'quantity': item['quantity'] ?? 1
-          })
+      .map((item) => item['design'] is Map
+          ? {
+              'design': {
+                'kind': item['design']['kind'],
+                'pieces': item['design']['pieces']
+              },
+              'quantity': item['quantity'] ?? 1
+            }
+          : {
+              'product_id': int.parse('${item['id']}'),
+              'quantity': item['quantity'] ?? 1
+            })
       .toList();
+
+  /// Only catalog products are stored on the account; designs stay on device.
+  List<Map<String, dynamic>> get _serverPayload =>
+      payload.where((item) => item.containsKey('product_id')).toList();
   void clear() => items.clear();
 }

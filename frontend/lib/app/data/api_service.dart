@@ -102,6 +102,18 @@ class ApiService extends GetxService {
     await dio.delete('/wishlist/$productId');
   }
 
+  Future<Map<String, dynamic>> notifications({int page = 1}) async =>
+      Map<String, dynamic>.from(
+          (await dio.get('/notifications', queryParameters: {'page': page}))
+              .data);
+  Future<int> unreadNotifications() async =>
+      ((await dio.get('/notifications/unread-count')).data['unread_count']
+              as num)
+          .toInt();
+  Future<void> markNotificationsRead({int? id}) async {
+    await dio.post('/notifications/read', data: {if (id != null) 'id': id});
+  }
+
   Future<List<Map<String, dynamic>>> cart() async =>
       List<Map<String, dynamic>>.from((await dio.get('/cart')).data['items']);
   Future<List<Map<String, dynamic>>> saveCart(

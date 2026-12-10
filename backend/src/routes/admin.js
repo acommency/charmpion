@@ -3,6 +3,8 @@ const { randomBytes } = require('node:crypto');
 const { z } = require('zod');
 const db = require('../config/db');
 const { auth, admin } = require('../middleware/auth');
+const payments = require('../services/payments');
+const { notifyOrder } = require('../services/notifications');
 
 const productFields = `
   p.id, p.name, p.slug, p.description, p.price, p.image_url,
@@ -174,8 +176,8 @@ router.get('/orders/:id', route(async (req, res) => {
   `, [id]);
   if (!order) throw httpError(404, 'Không tìm thấy đơn hàng.');
   const [items] = await db.execute(`
-    SELECT p.name, oi.quantity, oi.unit_price
-    FROM order_items oi JOIN products p ON p.id = oi.product_id
+    SELECT COALESCE(oi.product_name, p.name) AS name, oi.quantity, oi.unit_price, oi.design_json AS design
+    FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id
     WHERE oi.order_id = ? ORDER BY oi.id
   `, [id]);
   const [history] = await db.execute(`
@@ -198,6 +200,13 @@ router.get('/orders/:id', route(async (req, res) => {
 router.patch('/orders/:id/status', route(async (req, res) => {
   const id = idSchema.parse(req.params.id);
   const { status } = z.object({ status: statuses }).parse(req.body);
+  if (status === 'cancelled') {
+    const [[current]] = await db.execute('SELECT payment_method,payment_status,status FROM orders WHERE id=?', [id]);
+    // Close the payOS link first so the customer cannot pay a cancelled order.
+    if (current?.payment_method === 'vietqr' && current.payment_status === 'unpaid' && current.status !== 'cancelled') {
+      await payments.cancelPayment(id);
+    }
+  }
   await transaction(async connection => {
     const [[order]] = await connection.execute(
       'SELECT status, payment_method, payment_status FROM orders WHERE id = ? FOR UPDATE', [id],
@@ -219,6 +228,7 @@ router.patch('/orders/:id/status', route(async (req, res) => {
         WHERE order_id = ? GROUP BY product_id ORDER BY product_id
       `, [id]);
       for (const item of items) {
+        if (!item.product_id) continue;
         await connection.execute('UPDATE products SET stock = stock + ? WHERE id = ?', [item.quantity, item.product_id]);
       }
     }
@@ -227,6 +237,7 @@ router.patch('/orders/:id/status', route(async (req, res) => {
       'INSERT INTO order_status_history (order_id,status,changed_by) VALUES (?,?,?)',
       [id, status, req.user.id],
     );
+    await notifyOrder(connection, id, { status });
   });
   res.json({ status });
 }));
@@ -250,6 +261,7 @@ router.post('/orders/:id/confirm-payment', route(async (req, res) => {
       INSERT INTO payments (order_id, method, amount, status, confirmed_by, confirmed_at)
       VALUES (?,?,?,'confirmed',?,NOW())
     `, [id, order.payment_method, order.total_amount, req.user.id]);
+    await notifyOrder(connection, id, { title: 'Đã xác nhận thanh toán', body: 'Cửa hàng đã nhận đủ tiền cho đơn hàng của bạn.' });
   });
   res.json({ payment_status: 'paid' });
 }));
@@ -265,6 +277,7 @@ router.post('/orders/:id/shipment', route(async (req, res) => {
     if (existing) await connection.execute('UPDATE shipments SET carrier=?,tracking_code=? WHERE id=?', [data.carrier,data.tracking_code,existing.id]);
     else await connection.execute('INSERT INTO shipments(order_id,carrier,tracking_code,shipped_at) VALUES (?,?,?,NOW())', [id,data.carrier,data.tracking_code]);
     await connection.execute('INSERT INTO order_status_history(order_id,status,note,changed_by) VALUES (?,?,?,?)', [id,order.status,`Vận chuyển: ${data.carrier}. Mã vận đơn: ${data.tracking_code}`,req.user.id]);
+    await notifyOrder(connection, id, { title: 'Đã có mã vận đơn', body: `${data.carrier} · ${data.tracking_code}` });
   });
   res.json({ success: true });
 }));

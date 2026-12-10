@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'data/api_service.dart';
 import 'data/cart_service.dart';
 import 'data/wishlist_service.dart';
+import 'data/notification_service.dart';
 import 'routes/pages.dart';
 import 'theme/charmpion_theme.dart';
 
@@ -16,6 +17,7 @@ class CharmpionApp extends StatelessWidget {
           Get.put<ApiService>(ApiService(), permanent: true);
           Get.put<CartService>(CartService(), permanent: true);
           Get.put<WishlistService>(WishlistService(), permanent: true);
+          Get.put<NotificationService>(NotificationService(), permanent: true);
         }),
         theme: ThemeData(
           useMaterial3: true,
