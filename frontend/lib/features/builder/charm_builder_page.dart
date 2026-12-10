@@ -201,7 +201,10 @@ class _CharmBuilderPageState extends State<CharmBuilderPage> {
         backgroundColor: CharmpionPalette.clean,
         colorText: CharmpionPalette.ink,
         mainButton: TextButton(
-            onPressed: () => Get.toNamed('/cart'),
+            onPressed: () async {
+              await Get.closeCurrentSnackbar();
+              Get.toNamed('/cart');
+            },
             child: const Text('Xem giỏ')));
   }
 
