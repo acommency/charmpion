@@ -94,6 +94,11 @@ class _LoginPageState extends State<LoginPage> {
                         : register.value
                             ? 'Tạo tài khoản'
                             : 'Đăng nhập'))),
+            if (!register.value)
+              TextButton(
+                  onPressed: () => Get.toNamed('/forgot-password',
+                      arguments: email.text.trim()),
+                  child: const Text('Quên mật khẩu?')),
             TextButton(
                 onPressed: () => register.toggle(),
                 child: Text(register.value

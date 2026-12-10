@@ -27,11 +27,30 @@ Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chu
 ## Chức năng mua hàng và tài khoản
 
 - Chạm vào sản phẩm để xem ảnh, mô tả, giá và tồn kho; chọn số lượng trước khi thêm giỏ.
-- Giỏ hàng được lưu trên thiết bị. Thanh toán dùng giá và tồn kho trên máy chủ, có voucher và chống tạo đơn trùng khi thử lại.
+- Giỏ hàng lưu trên thiết bị và đồng bộ theo tài khoản khi đăng nhập (thiết kế Charm Studio chỉ lưu trên thiết bị). Thanh toán dùng giá và tồn kho trên máy chủ, có voucher và chống tạo đơn trùng khi thử lại.
 - **Tài khoản** có hồ sơ, số điện thoại, nhiều địa chỉ giao hàng, địa chỉ mặc định, mật khẩu và liên kết Google.
 - **Đơn hàng & lịch sử mua hàng** hiển thị tiến trình xử lý, thanh toán, người nhận, mã vận đơn; khách có thể hủy đơn chờ xác nhận chưa thanh toán và xác nhận đã nhận đơn đang giao.
 - Admin cập nhật trạng thái đơn và nhập đơn vị vận chuyển/mã vận đơn trong chi tiết đơn. App khách tải lại tiến trình định kỳ khi đang mở trang đơn. Chưa kết nối API theo dõi tự động của hãng vận chuyển.
 - Mẫu voucher trong database local: `WELCOME10` giảm 10%, tối đa 30.000đ, đơn từ 99.000đ; `CHARM20K` giảm 20.000đ, đơn từ 199.000đ. Mỗi mã dùng một lần mỗi tài khoản, đơn hủy không giữ lượt sử dụng.
+
+- Trang chủ có banner do admin quản lý, lọc theo danh mục, mức giá và sắp xếp (mới nhất, bán chạy, giá, đánh giá). Thẻ sản phẩm hiện điểm đánh giá và số đã bán.
+- **Sản phẩm yêu thích**: chạm biểu tượng trái tim ở thẻ hoặc trang sản phẩm; danh sách nằm trong Tài khoản.
+- **Đánh giá**: chỉ khách đã nhận hàng mới viết được, mỗi người một đánh giá cho mỗi sản phẩm (gửi lại là sửa). Viết từ trang sản phẩm hoặc chi tiết đơn đã hoàn tất.
+- **Charm Studio** có nút Thêm vào giỏ; giá bản phối do máy chủ tính lại khi thanh toán.
+- **Thông báo trong app** (biểu tượng chuông) khi đặt hàng, đổi trạng thái, có mã vận đơn hoặc thanh toán thành công. App kiểm tra thông báo mới mỗi phút khi đang mở.
+- **Quên mật khẩu**: gửi mã 6 số qua email, hiệu lực 15 phút, sai 5 lần phải xin mã mới. Cần cấu hình SMTP bên dưới; khi chưa cấu hình và không chạy production, mã được in ra log backend để thử.
+- Đăng nhập sai quá 10 lần trong 15 phút cho cùng email sẽ bị tạm chặn.
+- Admin có thêm: **Danh mục**, **Banner**, **Voucher**, **Khách hàng** (khóa tài khoản, cấp/gỡ quyền quản trị, có hiệu lực ngay) và **Đánh giá** (gỡ đánh giá vi phạm). Mọi thay đổi được ghi vào `admin_audit_logs`. Admin hủy đơn QR chưa thanh toán sẽ hủy luôn link payOS.
+
+### Gửi email (quên mật khẩu)
+
+Thêm vào `backend/.env`: `SMTP_HOST`, `SMTP_PORT` (587 hoặc 465), `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (ví dụ `Charmpion <no-reply@ten-mien.vn>`), rồi khởi động lại backend.
+
+### Chuẩn bị bản phát hành Android
+
+- Bản release chỉ cho phép HTTPS, nên build với `--dart-define=API_URL=https://ten-mien-api/api/v1`.
+- Tạo upload keystore và file `frontend/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; file này không được commit). Thiếu file thì bản release vẫn ký bằng key debug và không đưa lên Google Play được.
+- Đổi applicationId khi build: `flutter build appbundle -PcharmpionApplicationId=vn.tencuahang.charmpion ...`. Đăng nhập Google cần tạo thêm Android OAuth client cho applicationId mới và SHA-1 của keystore.
 
 ### Bật thanh toán thật bằng payOS
 
