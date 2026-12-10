@@ -1,7 +1,13 @@
 const { z } = require('zod');
 const db = require('../config/db');
 const { httpError } = require('../lib/http');
-const itemSchema = z.object({ product_id: z.number().int().positive().safe(), quantity: z.number().int().min(1).max(99) });
+const studio = require('./studio');
+const productItemSchema = z.object({ product_id: z.number().int().positive().safe(), quantity: z.number().int().min(1).max(99) });
+const designItemSchema = z.object({
+  design: z.object({ kind: z.string().max(30), pieces: z.array(z.number().int().min(0).max(99)).min(1).max(studio.MAX_PIECES) }),
+  quantity: z.number().int().min(1).max(20),
+});
+const itemSchema = z.union([productItemSchema, designItemSchema]);
 const quoteSchema = z.object({ items: z.array(itemSchema).min(1).max(100), coupon_code: z.string().trim().toUpperCase().max(50).optional().default('') });
 const orderSchema = quoteSchema.extend({
   shipping_name: z.string().trim().min(2).max(100),
@@ -17,9 +23,15 @@ function discountFor(coupon, subtotal) {
 }
 async function quote(executor, userId, data, lock = false) {
   const quantities = new Map();
-  for (const item of data.items) quantities.set(item.product_id, (quantities.get(item.product_id) || 0) + item.quantity);
   const items = [];
   let subtotal = 0;
+  for (const item of data.items) {
+    if (item.design) {
+      const priced = studio.priceDesign(item.design);
+      subtotal += priced.price * item.quantity;
+      items.push({ id: null, name: priced.name, price: priced.price, quantity: item.quantity, image_url: null, design: priced.design });
+    } else quantities.set(item.product_id, (quantities.get(item.product_id) || 0) + item.quantity);
+  }
   for (const [id, quantity] of [...quantities].sort(([a], [b]) => a-b)) {
     if (quantity > 99) throw httpError(400, 'Mỗi sản phẩm được mua tối đa 99 món.');
     const [[product]] = await executor.execute(`SELECT id,name,price,stock,image_url FROM products WHERE id=? AND is_active=1 ${lock ? 'FOR UPDATE' : ''}`, [id]);
@@ -46,7 +58,7 @@ async function orderDetail(id, userId, executor = db) {
   const [[order]] = await executor.execute(`SELECT id,order_code,total_amount,subtotal_amount,discount_amount,coupon_code,
     status,payment_method,payment_status,shipping_name,shipping_phone,shipping_address,created_at FROM orders WHERE id=? AND user_id=?`, [id, userId]);
   if (!order) throw httpError(404, 'Không tìm thấy đơn hàng.');
-  const [items] = await executor.execute(`SELECT oi.product_id,COALESCE(oi.product_name,p.name) AS name,oi.quantity,oi.unit_price,p.image_url
+  const [items] = await executor.execute(`SELECT oi.product_id,COALESCE(oi.product_name,p.name) AS name,oi.quantity,oi.unit_price,p.image_url,oi.design_json AS design
     FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.id`, [id]);
   const [history] = await executor.execute('SELECT status,note,created_at FROM order_status_history WHERE order_id=? ORDER BY id', [id]);
   const [[shipment]] = await executor.execute('SELECT carrier,tracking_code,shipped_at,delivered_at FROM shipments WHERE order_id=? ORDER BY id DESC LIMIT 1', [id]);

@@ -233,3 +233,42 @@ test('active banners are public', async () => {
   const response=await request(app).get('/api/v1/banners').expect(200);
   expect(response.body.data.length).toBeGreaterThan(0);
 });
+test('Charm Studio designs are priced by the server and can be ordered', async () => {
+  const design={kind:'bracelet',pieces:[0,4,4]};
+  const quoted=(await request(app).post('/api/v1/checkout/quote').set(headers()).send({items:[{design,quantity:2,price:1}]}).expect(200)).body;
+  expect(quoted.subtotal_amount).toBe((89000+12000+18000+18000)*2);
+  await request(app).post('/api/v1/checkout/quote').set(headers()).send({items:[{design:{kind:'rocket',pieces:[0]},quantity:1}]}).expect(400);
+  await request(app).post('/api/v1/checkout/quote').set(headers()).send({items:[{design:{kind:'bracelet',pieces:[42]},quantity:1}]}).expect(400);
+  const order=(await create({items:[{design,quantity:1},{product_id:2,quantity:1}]}).expect(201)).body;
+  const custom=order.items.find(i=>i.product_id===null);
+  expect(custom.name).toContain('Vòng tay'); expect(Number(custom.unit_price)).toBe(137000);
+  expect(custom.design.charms).toEqual(['Tim yêu','Gấu bông','Gấu bông']);
+  await request(app).post(`/api/v1/orders/${order.id}/cancel`).set(headers()).expect(200);
+  const catalog=(await request(app).get('/api/v1/studio/catalog').expect(200)).body;
+  expect(catalog.kinds.bracelet.base).toBe(89000);
+});
+test('order updates create in-app notifications that only the owner can read', async () => {
+  const order=(await create().expect(201)).body;
+  const adminToken=require('jsonwebtoken').sign({id:userId,role:'admin'},process.env.JWT_SECRET);
+  await request(app).patch(`/api/v1/admin/orders/${order.id}/status`).set({Authorization:`Bearer ${adminToken}`}).send({status:'confirmed'}).expect(200);
+  let list=(await request(app).get('/api/v1/notifications').set(headers()).expect(200)).body;
+  expect(list.data[0].title).toBe('Đơn hàng đã được xác nhận'); expect(list.data[0].order_id).toBe(order.id);
+  expect(list.unread_count).toBeGreaterThanOrEqual(2);
+  expect((await request(app).get('/api/v1/notifications').set('Authorization',`Bearer ${otherToken}`)).body.data.every(n=>n.order_id!==order.id)).toBe(true);
+  await request(app).post('/api/v1/notifications/read').set(headers()).send({id:list.data[0].id}).expect(200);
+  await request(app).post('/api/v1/notifications/read').set('Authorization',`Bearer ${otherToken}`).send({}).expect(200);
+  list=(await request(app).get('/api/v1/notifications').set(headers())).body;
+  expect(list.data[0].is_read).toBe(true); expect(list.data[1].is_read).toBe(false);
+  await request(app).post('/api/v1/notifications/read').set(headers()).send({}).expect(200);
+  expect((await request(app).get('/api/v1/notifications/unread-count').set(headers())).body.unread_count).toBe(0);
+});
+test('an admin cancelling an unpaid QR order also closes its payOS link', async () => {
+  const order=(await create({payment_method:'vietqr'}).expect(201)).body;
+  payos.paymentRequests.create.mockImplementationOnce(async data=>({...data,paymentLinkId:'test-link-admin-cancel',checkoutUrl:'https://pay.payos.vn/web/test-link-2',qrCode:'test-qr',status:'PENDING'}));
+  await request(app).post(`/api/v1/orders/${order.id}/payment`).set(headers()).expect(200);
+  payos.paymentRequests.cancel.mockClear();
+  const adminToken=require('jsonwebtoken').sign({id:userId,role:'admin'},process.env.JWT_SECRET);
+  await request(app).patch(`/api/v1/admin/orders/${order.id}/status`).set({Authorization:`Bearer ${adminToken}`}).send({status:'cancelled'}).expect(200);
+  expect(payos.paymentRequests.cancel).toHaveBeenCalledTimes(1);
+  expect((await request(app).get(`/api/v1/orders/${order.id}`).set(headers())).body.status).toBe('cancelled');
+});

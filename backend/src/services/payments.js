@@ -69,6 +69,7 @@ async function recordVerifiedPayment(request, remote) {
       [order.id,order.total_amount,String(remote.id).slice(0,100),`payos:${remote.id}`]);
     const note = order.status === 'cancelled' ? 'Đã nhận chuyển khoản sau khi hủy đơn. Vui lòng liên hệ cửa hàng để hoàn tiền.' : 'payOS đã xác nhận nhận đủ tiền. Thanh toán thành công.';
     await connection.execute('INSERT INTO order_status_history(order_id,status,note) VALUES (?,?,?)', [order.id,status,note]);
+    await require('./notifications').notifyOrder(connection, order.id, { title: 'Thanh toán thành công', body: note });
     return true;
   });
 }

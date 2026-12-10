@@ -6,6 +6,7 @@ const db = require('../config/db');
 const { idSchema,route,httpError,transaction } = require('../lib/http');
 const { quoteSchema,orderSchema,quote,orderDetail } = require('../services/commerce');
 const payments = require('../services/payments');
+const { notifyOrder } = require('../services/notifications');
 router.get('/coupons', route(async (req,res) => {
   const [data] = await db.execute(`SELECT c.id,c.code,c.discount_type,c.discount_value,c.min_order,c.max_discount,c.expires_at,
     EXISTS(SELECT 1 FROM coupon_uses cu JOIN orders o ON o.id=cu.order_id WHERE cu.coupon_id=c.id AND cu.user_id=? AND o.status<>'cancelled') AS used
@@ -31,11 +32,12 @@ router.post('/orders', route(async(req,res)=>{
       shipping_name,shipping_phone,shipping_address,idempotency_key,request_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       [req.user.id,code,summary.total_amount,summary.subtotal_amount,summary.discount_amount,summary.coupon_code,data.payment_method,data.shipping_name,data.shipping_phone,data.shipping_address,key,hash]);
     for(const item of summary.items){
-      await connection.execute('INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price) VALUES (?,?,?,?,?)',[order.insertId,item.id,item.name,item.quantity,item.price]);
-      await connection.execute('UPDATE products SET stock=stock-? WHERE id=?',[item.quantity,item.id]);
+      await connection.execute('INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price,design_json) VALUES (?,?,?,?,?,?)',[order.insertId,item.id,item.name,item.quantity,item.price,item.design?JSON.stringify(item.design):null]);
+      if(item.id)await connection.execute('UPDATE products SET stock=stock-? WHERE id=?',[item.quantity,item.id]);
     }
     if(summary.coupon_id)await connection.execute('INSERT INTO coupon_uses(coupon_id,user_id,order_id) VALUES (?,?,?)',[summary.coupon_id,req.user.id,order.insertId]);
     await connection.execute('INSERT INTO order_status_history(order_id,status,note) VALUES (?,\'pending\',?)',[order.insertId,data.payment_method==='cod'?'Đã đặt hàng. Thanh toán khi nhận hàng.':'Đã đặt hàng. Đang chờ chuyển khoản.']);
+    await notifyOrder(connection,order.insertId,{status:'pending'});
     return{id:order.insertId,created:true};
   });
   res.status(result.created?201:200).json(await orderDetail(result.id,req.user.id));
@@ -67,7 +69,7 @@ router.post('/orders/:id/cancel',route(async(req,res)=>{
     if(current.status==='cancelled')return;
     if(current.status!=='pending'||current.payment_status!=='unpaid')throw httpError(409,'Đơn hàng vừa thay đổi. Hãy tải lại.');
     const [items]=await connection.execute('SELECT product_id,quantity FROM order_items WHERE order_id=? ORDER BY product_id',[id]);
-    for(const item of items)await connection.execute('UPDATE products SET stock=stock+? WHERE id=?',[item.quantity,item.product_id]);
+    for(const item of items)if(item.product_id)await connection.execute('UPDATE products SET stock=stock+? WHERE id=?',[item.quantity,item.product_id]);
     await connection.execute('UPDATE orders SET status=\'cancelled\' WHERE id=?',[id]);
     await connection.execute('INSERT INTO order_status_history(order_id,status,note,changed_by) VALUES (?,\'cancelled\',?,?)',[id,'Khách hàng đã hủy đơn.',req.user.id]);
   });

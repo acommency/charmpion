@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:intl/intl.dart';
+import '../../app/data/cart_service.dart';
 import '../../app/theme/charmpion_theme.dart';
 
 typedef DesignKind = ({
@@ -181,6 +182,27 @@ class _CharmBuilderPageState extends State<CharmBuilderPage> {
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: CharmpionPalette.clean,
         colorText: CharmpionPalette.ink);
+  }
+
+  void addToCart() {
+    if (pieces.isEmpty) {
+      Get.snackbar('Chưa có charm nào', 'Hãy thêm ít nhất một charm vào bản phối.',
+          snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    Get.find<CartService>().addDesign(
+        kind: kind.id,
+        name: '${kind.title} tự thiết kế (${pieces.length} charm)',
+        pieces: pieces.toList(),
+        charms: [for (final index in pieces) charmOptions[index].title],
+        price: total);
+    Get.snackbar('Đã thêm vào giỏ', 'Bản phối ${kind.title.toLowerCase()} đang chờ bạn thanh toán.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: CharmpionPalette.clean,
+        colorText: CharmpionPalette.ink,
+        mainButton: TextButton(
+            onPressed: () => Get.toNamed('/cart'),
+            child: const Text('Xem giỏ')));
   }
 
   void _writeDraft() => box.write('charm_draft', pieces.toList());
@@ -573,10 +595,15 @@ class _CharmBuilderPageState extends State<CharmBuilderPage> {
                             fontWeight: FontWeight.w800,
                             color: CharmpionPalette.cherry)),
                   ])),
-              FilledButton.icon(
+              IconButton.outlined(
+                  tooltip: 'Lưu bản phối',
                   onPressed: saveDesign,
-                  icon: const Icon(Icons.bookmark_add_outlined),
-                  label: const Text('Lưu bản phối'),
+                  icon: const Icon(Icons.bookmark_add_outlined)),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                  onPressed: addToCart,
+                  icon: const Icon(Icons.add_shopping_cart),
+                  label: const Text('Thêm vào giỏ'),
                   style: FilledButton.styleFrom(
                       backgroundColor: CharmpionPalette.deepSea,
                       foregroundColor: Colors.white,
