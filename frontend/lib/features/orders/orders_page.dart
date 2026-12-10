@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import '../shop/reviews.dart';
 import '../shop/shop_ui.dart';
 
 class OrdersPage extends StatefulWidget {
@@ -345,12 +346,31 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                         for (final item in data['items'] as List)
                           ListTile(
                               contentPadding: EdgeInsets.zero,
+                              onTap: item['product_id'] == null
+                                  ? null
+                                  : () => Get.toNamed(
+                                      '/products/${item['product_id']}'),
                               title: Text('${item['name']}'),
                               subtitle: Text(
                                   '${money(item['unit_price'])} × ${item['quantity']}'),
-                              trailing: Text(money(
-                                  (num.tryParse('${item['unit_price']}') ?? 0) *
-                                      (item['quantity'] as num)))),
+                              trailing: data['status'] == 'completed' &&
+                                      item['product_id'] != null
+                                  ? TextButton(
+                                      onPressed: () async {
+                                        if (await showReviewSheet(
+                                            int.parse('${item['product_id']}'),
+                                            '${item['name']}')) {
+                                          Get.snackbar('Cảm ơn bạn!',
+                                              'Đánh giá của bạn đã được lưu.',
+                                              snackPosition:
+                                                  SnackPosition.BOTTOM);
+                                        }
+                                      },
+                                      child: const Text('Đánh giá'))
+                                  : Text(money(
+                                      (num.tryParse('${item['unit_price']}') ??
+                                              0) *
+                                          (item['quantity'] as num)))),
                         const Divider(),
                         totalRow('Tiền sản phẩm', data['subtotal_amount']),
                         if (data['coupon_code'] != null)

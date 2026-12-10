@@ -7,7 +7,8 @@ import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
 import '../../app/data/api_service.dart';
 import '../../app/data/cart_service.dart';
-import '../shop/shop_ui.dart' show showError, message, Notice;
+import '../shop/product_card.dart';
+import '../shop/shop_ui.dart' show message, Notice;
 import '../../app/theme/charmpion_theme.dart';
 
 class HomePage extends StatefulWidget {
@@ -28,6 +29,23 @@ class _HomePageState extends State<HomePage> {
   final loadError = RxnString();
   final selected = 0.obs;
   final activeSlide = 0.obs;
+  final banners = <Map<String, dynamic>>[].obs;
+  final categories = <Map<String, dynamic>>[].obs;
+  final category = RxnString();
+  final sort = 'newest'.obs;
+  final priceRange = Rxn<RangeValues>();
+  static const sortLabels = {
+    'newest': 'Mới nhất',
+    'best_selling': 'Bán chạy',
+    'price_asc': 'Giá thấp → cao',
+    'price_desc': 'Giá cao → thấp',
+    'rating': 'Đánh giá cao',
+  };
+  static const priceRanges = [
+    (label: 'Dưới 100.000₫', range: RangeValues(0, 99999)),
+    (label: '100.000₫ – 200.000₫', range: RangeValues(100000, 200000)),
+    (label: 'Trên 200.000₫', range: RangeValues(200001, 999999999)),
+  ];
   static const pink = CharmpionPalette.cherry;
   static const designKinds = [
     (
@@ -77,6 +95,31 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     load();
+    loadExtras();
+  }
+
+  Future<void> loadExtras() async {
+    try {
+      categories.assignAll(await api.categories());
+    } catch (_) {}
+    try {
+      banners.assignAll(await api.banners());
+    } catch (_) {}
+  }
+
+  void openBanner(String? target) {
+    if (target == null || target.isEmpty) return;
+    if (target.startsWith('category:')) {
+      category.value = target.substring('category:'.length);
+      load();
+      _openShop();
+    } else if (target.startsWith('product:')) {
+      Get.toNamed('/products/${target.substring('product:'.length)}');
+    } else if (target == 'studio') {
+      Get.toNamed('/builder');
+    } else if (target == 'vouchers') {
+      Get.toNamed('/vouchers');
+    }
   }
 
   @override
@@ -103,7 +146,12 @@ class _HomePageState extends State<HomePage> {
     loading.value = true;
     loadError.value = null;
     try {
-      final data = await api.products(search: search.text.trim());
+      final data = await api.products(
+          search: search.text.trim(),
+          category: category.value,
+          sort: sort.value,
+          minPrice: priceRange.value?.start.round(),
+          maxPrice: priceRange.value?.end.round());
       products.assignAll(data.map((e) => Map<String, dynamic>.from(e)));
     } catch (error) {
       products.clear();
@@ -138,7 +186,8 @@ class _HomePageState extends State<HomePage> {
               SliverToBoxAdapter(
                   child:
                       KeyedSubtree(key: shopHeading, child: _sectionTitle())),
-              if (loading.value)
+              SliverToBoxAdapter(child: _filters()),
+              if (loading.value && products.isEmpty)
                 const SliverToBoxAdapter(
                     child: Center(
                         child: Padding(
@@ -157,15 +206,14 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 100),
                   sliver: SliverGrid(
                     delegate: SliverChildBuilderDelegate(
-                        (context, index) =>
-                            _productCard(products[index], index),
+                        (context, index) => ProductCard(products[index]),
                         childCount: products.length),
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
                             mainAxisSpacing: 14,
                             crossAxisSpacing: 12,
-                            childAspectRatio: .71),
+                            childAspectRatio: .64),
                   ),
                 ),
             ]),
@@ -267,7 +315,96 @@ class _HomePageState extends State<HomePage> {
         ),
       );
 
+  Widget _dots(int count) => Obx(() => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: List.generate(count, (index) {
+          final active = activeSlide.value == index;
+          return AnimatedContainer(
+            duration: _motion,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            width: active ? 20 : 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color:
+                  active ? CharmpionPalette.deepSea : CharmpionPalette.heaven,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          );
+        }),
+      ));
+
+  Widget _bannerCarousel() => Column(children: [
+        CarouselSlider.builder(
+          itemCount: banners.length,
+          options: CarouselOptions(
+            height: 200,
+            viewportFraction: 1,
+            autoPlay: banners.length > 1 && _motion != Duration.zero,
+            autoPlayInterval: const Duration(seconds: 5),
+            onPageChanged: (index, _) => activeSlide.value = index,
+          ),
+          itemBuilder: (context, index, _) {
+            final banner = banners[index];
+            final target = banner['target_url'] as String?;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Material(
+                borderRadius: BorderRadius.circular(26),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => openBanner(target),
+                  child: Stack(fit: StackFit.expand, children: [
+                    CachedNetworkImage(
+                      imageUrl: '${banner['image_url']}',
+                      fit: BoxFit.cover,
+                      errorWidget: (_, __, ___) => const DecoratedBox(
+                          decoration:
+                              BoxDecoration(gradient: CharmpionPalette.morning)),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [Color(0xCC1B2B3A), Color(0x001B2B3A)],
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 120, 20),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${banner['title'] ?? ''}',
+                              maxLines: 3,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w900)),
+                          if (target != null && target.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            const Text('Xem ngay →',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 11),
+        _dots(banners.length),
+      ]);
+
   Widget _hero() {
+    if (banners.isNotEmpty) return _bannerCarousel();
     final slides = [
       (
         title: 'Chạm là\nthành charm',
@@ -404,6 +541,93 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
 
+  Widget _filters() => Obx(() {
+        final range = priceRange.value;
+        return Column(children: [
+          SizedBox(
+            height: 40,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final item in [
+                  {'name': 'Tất cả', 'slug': null},
+                  ...categories
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text('${item['name']}'),
+                      selected: category.value == item['slug'],
+                      onSelected: (_) {
+                        category.value = item['slug'] as String?;
+                        load();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            child: Row(children: [
+              PopupMenuButton<String>(
+                tooltip: 'Sắp xếp',
+                initialValue: sort.value,
+                onSelected: (value) {
+                  sort.value = value;
+                  load();
+                },
+                itemBuilder: (_) => [
+                  for (final entry in sortLabels.entries)
+                    PopupMenuItem(value: entry.key, child: Text(entry.value))
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Iconsax.sort, size: 18),
+                    const SizedBox(width: 6),
+                    Text(sortLabels[sort.value]!,
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
+              const Spacer(),
+              PopupMenuButton<int>(
+                tooltip: 'Lọc theo giá',
+                onSelected: (index) {
+                  priceRange.value =
+                      index < 0 ? null : priceRanges[index].range;
+                  load();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: -1, child: Text('Mọi mức giá')),
+                  for (var i = 0; i < priceRanges.length; i++)
+                    PopupMenuItem(value: i, child: Text(priceRanges[i].label)),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Iconsax.filter,
+                        size: 18, color: range == null ? null : pink),
+                    const SizedBox(width: 6),
+                    Text(
+                        range == null
+                            ? 'Mức giá'
+                            : priceRanges
+                                .firstWhere((p) => p.range == range)
+                                .label,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: range == null ? null : pink)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ]);
+      });
+
   Widget _designKinds() => Padding(
         padding: const EdgeInsets.only(top: 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -470,82 +694,6 @@ class _HomePageState extends State<HomePage> {
           ),
         ]),
       );
-
-  Widget _productCard(Map<String, dynamic> product, int index) =>
-      GestureDetector(
-        onTap: () => Get.toNamed('/products/${product['id']}'),
-        child: Container(
-          decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                    color: Colors.black.withValues(alpha: .035),
-                    blurRadius: 14,
-                    offset: const Offset(0, 5))
-              ]),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-                child: Stack(fit: StackFit.expand, children: [
-              ClipRRect(
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(18)),
-                  child: CachedNetworkImage(
-                      imageUrl: '${product['image_url'] ?? images[index % 3]}',
-                      fit: BoxFit.cover,
-                      errorWidget: (context, url, error) => Container(
-                          color: CharmpionPalette.heaven,
-                          child: const Icon(Iconsax.heart,
-                              color: CharmpionPalette.sea)))),
-            ])),
-            Padding(
-                padding: const EdgeInsets.fromLTRB(11, 9, 11, 11),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (product['category'] case final String category)
-                        Text(category,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 11,
-                                color: CharmpionPalette.mutedInk)),
-                      Text('${product['name']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: CharmpionPalette.ink)),
-                      const SizedBox(height: 4),
-                      Row(children: [
-                        Expanded(
-                            child: Text(money(product['price']),
-                                style: const TextStyle(
-                                    color: pink, fontWeight: FontWeight.w800))),
-                        IconButton(
-                            tooltip: 'Thêm vào giỏ',
-                            onPressed: () => _add(product),
-                            icon: const Icon(Iconsax.add_circle5,
-                                color: CharmpionPalette.deepSea, size: 23)),
-                      ]),
-                    ])),
-          ]),
-        ),
-      );
-
-  void _add(Map<String, dynamic> product) {
-    try {
-      Get.find<CartService>().add(product);
-    } catch (error) {
-      showError(error);
-      return;
-    }
-    Get.snackbar('Đã thêm vào túi', '${product['name']} đang chờ bạn nhé',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: CharmpionPalette.clean,
-        colorText: CharmpionPalette.ink);
-  }
 
   void _showCart() => Get.toNamed('/cart');
 }

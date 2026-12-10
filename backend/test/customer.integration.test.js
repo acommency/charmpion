@@ -183,3 +183,53 @@ test('a globally limited voucher cannot be oversubscribed by concurrent customer
   ]);
   expect(responses.map(response=>response.status).sort()).toEqual([201,400]);
 });
+
+test('catalog supports category, price range and sorting filters', async () => {
+  const all=(await request(app).get('/api/v1/products').expect(200)).body.data;
+  const cheap=(await request(app).get('/api/v1/products?sort=price_asc').expect(200)).body.data;
+  expect(cheap.map(p=>p.price)).toEqual([...cheap.map(p=>p.price)].sort((a,b)=>a-b));
+  const slug=all[0].category_slug;
+  const byCategory=(await request(app).get(`/api/v1/products?category=${slug}`).expect(200)).body.data;
+  expect(byCategory.length).toBeGreaterThan(0); expect(byCategory.every(p=>p.category_slug===slug)).toBe(true);
+  const ranged=(await request(app).get('/api/v1/products?min_price=100000&max_price=150000').expect(200)).body.data;
+  expect(ranged.every(p=>p.price>=100000&&p.price<=150000)).toBe(true);
+  const best=(await request(app).get('/api/v1/products?sort=best_selling').expect(200)).body.data;
+  expect(best[0].sold_count).toBeGreaterThanOrEqual(best[best.length-1].sold_count);
+  await request(app).get('/api/v1/products?sort=hack').expect(400);
+  const detail=(await request(app).get('/api/v1/products/1').expect(200)).body;
+  expect(Array.isArray(detail.related)).toBe(true);
+});
+test('only customers who received a product can review it, and reviews update the rating', async () => {
+  await request(app).post('/api/v1/products/1/reviews').send({rating:5}).expect(401);
+  await request(app).post('/api/v1/products/1/reviews').set('Authorization',`Bearer ${otherToken}`).send({rating:1}).expect(403);
+  let mine=(await request(app).get('/api/v1/products/1/my-review').set(headers()).expect(200)).body;
+  expect(mine.can_review).toBe(true); expect(mine.review).toBeNull();
+  await request(app).post('/api/v1/products/1/reviews').set(headers()).send({rating:6}).expect(400);
+  await request(app).post('/api/v1/products/1/reviews').set(headers()).send({rating:4,comment:'Đẹp'}).expect(201);
+  await request(app).post('/api/v1/products/1/reviews').set(headers()).send({rating:5,comment:'Rất đẹp'}).expect(201);
+  const reviews=(await request(app).get('/api/v1/products/1/reviews').expect(200)).body;
+  expect(reviews.summary).toMatchObject({average:5,count:1}); expect(reviews.data[0].comment).toBe('Rất đẹp');
+  const product=(await request(app).get('/api/v1/products/1').expect(200)).body;
+  expect(product.rating).toBe(5); expect(product.review_count).toBe(1);
+});
+test('wishlists are private to each customer', async () => {
+  await request(app).post('/api/v1/wishlist').set(headers()).send({product_id:2}).expect(201);
+  await request(app).post('/api/v1/wishlist').set(headers()).send({product_id:2}).expect(201);
+  await request(app).post('/api/v1/wishlist').set(headers()).send({product_id:999999}).expect(404);
+  expect((await request(app).get('/api/v1/wishlist').set(headers())).body.data.map(p=>p.id)).toEqual([2]);
+  expect((await request(app).get('/api/v1/wishlist').set('Authorization',`Bearer ${otherToken}`)).body.data).toEqual([]);
+  await request(app).delete('/api/v1/wishlist/2').set(headers()).expect(200);
+  expect((await request(app).get('/api/v1/wishlist').set(headers())).body.data).toEqual([]);
+});
+test('the cart is stored per account and merges duplicate lines', async () => {
+  const saved=(await request(app).put('/api/v1/cart').set(headers()).send({items:[{product_id:1,quantity:2},{product_id:1,quantity:1},{product_id:2,quantity:1},{product_id:999999,quantity:1}]}).expect(200)).body;
+  expect(saved.items.map(i=>[i.id,i.quantity])).toEqual([[1,3],[2,1]]);
+  expect((await request(app).get('/api/v1/cart').set(headers())).body.items).toHaveLength(2);
+  expect((await request(app).get('/api/v1/cart').set('Authorization',`Bearer ${otherToken}`)).body.items).toEqual([]);
+  await request(app).put('/api/v1/cart').set(headers()).send({items:[]}).expect(200);
+  expect((await request(app).get('/api/v1/cart').set(headers())).body.items).toEqual([]);
+});
+test('active banners are public', async () => {
+  const response=await request(app).get('/api/v1/banners').expect(200);
+  expect(response.body.data.length).toBeGreaterThan(0);
+});

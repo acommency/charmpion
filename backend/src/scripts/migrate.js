@@ -11,13 +11,31 @@ async function migrate() {
     await connection.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       version VARCHAR(100) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB`);
-    const [[done]] = await connection.execute('SELECT version FROM schema_migrations WHERE version=?', ['002_customer_commerce']);
-    if (done) return;
-    async function column(table, name, definition) {
-      const [[existing]] = await connection.execute(`SELECT COLUMN_NAME FROM information_schema.columns
-        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?`, [table, name]);
-      if (!existing) await connection.query(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    const helpers = {
+      async column(table, name, definition) {
+        const [[existing]] = await connection.execute(`SELECT COLUMN_NAME FROM information_schema.columns
+          WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?`, [table, name]);
+        if (!existing) await connection.query(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+      },
+      async index(table, name, statement) {
+        const [[existing]] = await connection.execute(`SELECT INDEX_NAME FROM information_schema.statistics
+          WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=? LIMIT 1`, [table, name]);
+        if (!existing) await connection.query(statement);
+      },
+    };
+    for (const [version, step] of steps) {
+      const [[done]] = await connection.execute('SELECT version FROM schema_migrations WHERE version=?', [version]);
+      if (done) continue;
+      await step(connection, helpers);
+      await connection.execute('INSERT INTO schema_migrations(version) VALUES (?)', [version]);
     }
+  } finally {
+    if (locked) await connection.query("SELECT RELEASE_LOCK('charmpion_migrations')");
+    connection.release();
+  }
+}
+
+async function customerCommerce(connection, { column }) {
     await column('users', 'google_sub', 'VARCHAR(255) NULL UNIQUE');
     await column('users', 'google_email', 'VARCHAR(190) NULL');
     await column('users', 'avatar_url', 'VARCHAR(500) NULL');
@@ -55,12 +73,25 @@ async function migrate() {
       (code,discount_type,discount_value,min_order,max_discount,expires_at)
       VALUES ('WELCOME10','percent',10,99000,30000,DATE_ADD(NOW(),INTERVAL 180 DAY)),
              ('CHARM20K','amount',20000,199000,NULL,DATE_ADD(NOW(),INTERVAL 180 DAY))`);
-    await connection.execute('INSERT INTO schema_migrations(version) VALUES (?)', ['002_customer_commerce']);
-  } finally {
-    if (locked) await connection.query("SELECT RELEASE_LOCK('charmpion_migrations')");
-    connection.release();
+}
+
+async function shopFeatures(connection, { column, index }) {
+  await column('reviews', 'updated_at', 'TIMESTAMP NULL DEFAULT NULL');
+  await index('reviews', 'reviews_product_created', 'CREATE INDEX reviews_product_created ON reviews(product_id,created_at)');
+  await index('products', 'products_category_active', 'CREATE INDEX products_category_active ON products(category_id,is_active)');
+  const [[banners]] = await connection.query('SELECT COUNT(*) AS total FROM banners');
+  if (!banners.total) {
+    await connection.query(`INSERT INTO banners(title,image_url,target_url,sort_order) VALUES
+      ('Bộ sưu tập charm mới','https://images.unsplash.com/photo-1611652022419-a9419f74343d?w=1200','category:vong-tay',1),
+      ('Tự thiết kế charm của riêng bạn','https://images.unsplash.com/photo-1611591437281-460bfbe1220a?w=1200','studio',2),
+      ('Giảm 10% cho đơn đầu tiên với WELCOME10','https://images.unsplash.com/photo-1573408301185-9146fe634ad0?w=1200','vouchers',3)`);
   }
 }
+
+const steps = [
+  ['002_customer_commerce', customerCommerce],
+  ['003_shop_features', shopFeatures],
+];
 
 if (require.main === module) {
   migrate().then(() => console.log('Database migrations complete.'))
