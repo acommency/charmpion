@@ -1,8 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import '../builder/design_preview.dart';
+import '../builder/studio_catalog.dart';
+import '../shop/shop_ui.dart' show ProductThumb;
 import 'admin_ui.dart';
+
+/// What the button that moves an order to each status says.
+const _statusActions = {
+  'confirmed': 'Xác nhận đơn',
+  'packing': 'Bắt đầu đóng gói',
+  'shipping': 'Giao cho vận chuyển',
+  'completed': 'Đánh dấu hoàn tất',
+};
+
+Color _statusColor(String? status) => switch (status) {
+      'pending' => const Color(0xFFFFE6C7),
+      'cancelled' => const Color(0xFFF2E3E5),
+      'completed' => const Color(0xFFD9F0DF),
+      _ => const Color(0xFFDCEAF7),
+    };
 
 class AdminOrdersPage extends StatefulWidget {
   const AdminOrdersPage({super.key, this.initialStatus});
@@ -16,7 +36,15 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
   final api = Get.find<ApiService>();
   late Future<Map<String, dynamic>> orders;
   late String? status;
+  final search = TextEditingController();
+  String query = '';
   int page = 1;
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -25,8 +53,13 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
     orders = api.adminOrders(page, status);
   }
 
+  void _search() {
+    query = search.text.trim();
+    _load(1);
+  }
+
   Future<void> _load(int newPage) async {
-    final request = api.adminOrders(newPage, status);
+    final request = api.adminOrders(newPage, status, search: query);
     setState(() {
       page = newPage;
       orders = request;
@@ -38,6 +71,33 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Đơn hàng')),
         body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: TextField(
+              controller: search,
+              maxLength: 100,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _search(),
+              decoration: InputDecoration(
+                hintText: 'Mã đơn, tên, số điện thoại hoặc email',
+                counterText: '',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Xóa tìm kiếm',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          search.clear();
+                          _search();
+                        }),
+                filled: true,
+                fillColor: Colors.white,
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ),
           SizedBox(
             height: 54,
             child: ListView(
@@ -65,9 +125,11 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
             page: page,
             onPage: _load,
             onRefresh: () => _load(page),
-            empty: status == null
-                ? 'Chưa có đơn hàng. Đơn mới sẽ xuất hiện khi khách đặt hàng.'
-                : 'Không có đơn ở trạng thái này.',
+            empty: query.isNotEmpty
+                ? 'Không tìm thấy đơn phù hợp.'
+                : status == null
+                    ? 'Chưa có đơn hàng. Đơn mới sẽ xuất hiện khi khách đặt hàng.'
+                    : 'Không có đơn ở trạng thái này.',
             itemBuilder: _orderCard,
           )),
         ]),
@@ -79,10 +141,29 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
         child: ListTile(
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          title: Text('${order['order_code']}'),
-          subtitle: Text(
-              '${order['shipping_name']} · ${adminMoney(order['total_amount'])}\n'
-              '${orderStatuses[order['status']]} · ${paymentStatuses[order['payment_status']]}'),
+          title: Row(children: [
+            Expanded(
+                child: Text('${order['order_code']}',
+                    style: const TextStyle(fontWeight: FontWeight.w700))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                  color: _statusColor(order['status'] as String?),
+                  borderRadius: BorderRadius.circular(10)),
+              child: Text(orderStatuses[order['status']] ?? '',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+                '${order['shipping_name']} · ${order['shipping_phone'] ?? ''}\n'
+                '${order['item_count'] ?? 0} món · ${adminMoney(order['total_amount'])} · '
+                '${order['payment_method'] == 'vietqr' ? 'QR' : 'COD'} ${paymentStatuses[order['payment_status']]?.toLowerCase() ?? ''}\n'
+                '${adminDate(order['created_at'])}'),
+          ),
+          isThreeLine: true,
           trailing: const Icon(Icons.chevron_right),
           onTap: () async {
             await Navigator.of(context).push<void>(MaterialPageRoute(
@@ -122,7 +203,11 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
     });
     try {
       await action();
-      if (mounted) setState(() => order = api.adminOrder(widget.id));
+      if (mounted) {
+        setState(() {
+          order = api.adminOrder(widget.id);
+        });
+      }
     } catch (exception) {
       if (mounted) setState(() => error = adminError(exception));
     } finally {
@@ -209,7 +294,9 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
               return AdminNotice(
                 message: adminError(snapshot.error),
                 icon: Icons.error_outline,
-                retry: () => setState(() => order = api.adminOrder(widget.id)),
+                retry: () => setState(() {
+                  order = api.adminOrder(widget.id);
+                }),
               );
             }
             return _details(snapshot.data!);
@@ -238,22 +325,108 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
               ],
               gradient: CharmpionPalette.morning),
           _panel('Người nhận', [
-            Text('${data['shipping_name']} · ${data['shipping_phone']}'),
-            Text('${data['shipping_address']}'),
+            Text('${data['shipping_name']} · ${data['shipping_phone']}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            SelectableText('${data['shipping_address']}'),
+            if (data['customer_email'] != null)
+              Text(
+                  'Tài khoản: ${data['customer_name']} · ${data['customer_email']}',
+                  style: const TextStyle(color: CharmpionPalette.mutedInk)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, children: [
+              OutlinedButton.icon(
+                onPressed: () => launchUrl(Uri(
+                    scheme: 'tel',
+                    path: '${data['shipping_phone']}'
+                        .replaceAll(RegExp(r'[^0-9+]'), ''))),
+                icon: const Icon(Icons.call_outlined, size: 18),
+                label: const Text('Gọi khách'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(
+                      text:
+                          '${data['shipping_name']} · ${data['shipping_phone']}\n${data['shipping_address']}'));
+                  Get.snackbar(
+                      'Đã sao chép', 'Thông tin người nhận đã được sao chép.',
+                      snackPosition: SnackPosition.BOTTOM);
+                },
+                icon: const Icon(Icons.copy_outlined, size: 18),
+                label: const Text('Sao chép địa chỉ'),
+              ),
+            ]),
           ]),
           _panel('Sản phẩm', [
             for (final item in items)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text('${item['name']} × ${item['quantity']}'),
-                trailing: Text(adminMoney(item['unit_price'])),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ProductThumb(item['image_url'],
+                          size: 52, design: item['design'] is Map),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text('${item['name']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600)),
+                            if (item['design'] is Map) ...[
+                              Text(
+                                  'Mẫu: ${_kinds[item['design']['kind']] ?? item['design']['kind']}'
+                                  '${item['design']['base'] == null ? '' : ' · Dây: ${item['design']['base']}'}',
+                                  style: const TextStyle(fontSize: 13)),
+                              OrderDesignPicture(item['design']),
+                              Text(
+                                  'Charm (theo thứ tự): ${(item['design']['charms'] as List? ?? []).join(', ')}',
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      color: CharmpionPalette.deepSea,
+                                      fontWeight: FontWeight.w600)),
+                              if (item['design']['charm_details'] is List)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  child: Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final detail in item['design']
+                                            ['charm_details'] as List)
+                                          if (detail is Map)
+                                            Tooltip(
+                                                message: '${detail['name']}',
+                                                child: CharmBead(
+                                                    StudioCharm.fromJson(
+                                                        detail),
+                                                    size: 30)),
+                                      ]),
+                                ),
+                            ],
+                            Text(
+                                '${adminMoney(item['unit_price'])} × ${item['quantity']}',
+                                style: const TextStyle(
+                                    color: CharmpionPalette.mutedInk)),
+                          ])),
+                      Text(
+                          adminMoney(
+                              (num.tryParse('${item['unit_price']}') ?? 0) *
+                                  (item['quantity'] as num)),
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ]),
               ),
           ]),
           _panel('Thanh toán', [
-            if (data['coupon_code'] != null)
-              Text(
-                  'Voucher ${data['coupon_code']}: -${adminMoney(data['discount_amount'])}'),
+            _amount('Tiền hàng', data['subtotal_amount']),
+            if ((num.tryParse('${data['discount_amount']}') ?? 0) > 0)
+              _amount('Voucher ${data['coupon_code'] ?? ''}',
+                  -(num.tryParse('${data['discount_amount']}') ?? 0)),
+            _amount('Phí vận chuyển', data['shipping_fee']),
+            const Divider(),
+            _amount('Khách trả', data['total_amount'], strong: true),
+            const SizedBox(height: 6),
             Text(
                 '${vietqr ? 'Chuyển khoản VietQR' : 'COD'} · ${paymentStatuses[data['payment_status']]}'),
             if (data['can_confirm_payment'] == true)
@@ -298,7 +471,8 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
                           ? null
                           : () => _update(
                               () => api.updateOrderStatus(widget.id, status)),
-                      child: Text(orderStatuses[status]!),
+                      child: Text(
+                          _statusActions[status] ?? orderStatuses[status]!),
                     ),
               ]),
             ]),
@@ -313,13 +487,49 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
             _panel('Lịch sử xử lý', [
               for (final entry in history)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                      '${orderStatuses[entry['status']]} · ${adminDate(entry['created_at'])}'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            '${orderStatuses[entry['status']] ?? entry['status']} · ${adminDate(entry['created_at'])}',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
+                        if ('${entry['note'] ?? ''}'.isNotEmpty)
+                          Text('${entry['note']}'),
+                        if (entry['changed_by'] != null)
+                          Text('Bởi ${entry['changed_by']}',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: CharmpionPalette.mutedInk)),
+                      ]),
                 ),
             ]),
         ]);
   }
+
+  static const _kinds = {
+    'bracelet': 'Vòng tay',
+    'keychain': 'Móc khóa',
+    'phone_case': 'Ốp điện thoại',
+    'hair_clip': 'Kẹp tóc',
+    'bag_charm': 'Dây đeo',
+    'necklace': 'Vòng cổ',
+  };
+
+  Widget _amount(String label, Object? value, {bool strong = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          Expanded(child: Text(label)),
+          Text(
+              (num.tryParse('$value') ?? 0) == 0 && label == 'Phí vận chuyển'
+                  ? 'Miễn phí'
+                  : adminMoney(value),
+              style: TextStyle(
+                  fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
+                  color: strong ? CharmpionPalette.cherry : null)),
+        ]),
+      );
 
   Widget _panel(String title, List<Widget> children, {Gradient? gradient}) =>
       Container(

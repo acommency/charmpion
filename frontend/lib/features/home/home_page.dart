@@ -5,9 +5,12 @@ import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:iconsax/iconsax.dart';
 import 'package:intl/intl.dart';
+import '../../app/brand.dart';
 import '../../app/data/api_service.dart';
 import '../../app/data/cart_service.dart';
 import '../../app/data/notification_service.dart';
+import '../builder/kind_icon.dart';
+import '../builder/studio_catalog.dart';
 import '../shop/product_card.dart';
 import '../shop/shop_ui.dart' show message, Notice;
 import '../../app/theme/charmpion_theme.dart';
@@ -36,6 +39,9 @@ class _HomePageState extends State<HomePage> {
   final category = RxnString();
   final sort = 'newest'.obs;
   final priceRange = Rxn<RangeValues>();
+
+  /// Design kinds the shop has real strings for; null shows every kind.
+  final offeredKinds = Rxn<Set<String>>();
   static const sortLabels = {
     'newest': 'Mới nhất',
     'best_selling': 'Bán chạy',
@@ -76,7 +82,7 @@ class _HomePageState extends State<HomePage> {
     ),
     (
       kind: 'bag_charm',
-      title: 'Dây túi',
+      title: 'Dây đeo',
       icon: Iconsax.bag_2,
       tint: CharmpionPalette.heaven
     ),
@@ -96,8 +102,18 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    scroll.addListener(_syncTab);
     load();
     loadExtras();
+  }
+
+  /// Keeps the bottom bar in step with where the page is scrolled: the shop
+  /// tab lights up once the product list reaches the upper half of the screen.
+  void _syncTab() {
+    final box = shopHeading.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    selected.value = top < MediaQuery.sizeOf(context).height / 2 ? 1 : 0;
   }
 
   Future<void> loadExtras() async {
@@ -106,6 +122,10 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {}
     try {
       banners.assignAll(await api.banners());
+    } catch (_) {}
+    try {
+      offeredKinds.value =
+          StudioCatalog.fromJson(await api.studioCatalog()).offeredKinds;
     } catch (_) {}
   }
 
@@ -127,6 +147,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     search.dispose();
+    scroll.removeListener(_syncTab);
     scroll.dispose();
     super.dispose();
   }
@@ -215,7 +236,7 @@ class _HomePageState extends State<HomePage> {
                             crossAxisCount: 2,
                             mainAxisSpacing: 14,
                             crossAxisSpacing: 12,
-                            childAspectRatio: .64),
+                            childAspectRatio: .6),
                   ),
                 ),
             ]),
@@ -258,22 +279,13 @@ class _HomePageState extends State<HomePage> {
   Widget _header() => Padding(
         padding: const EdgeInsets.fromLTRB(22, 16, 22, 12),
         child: Row(children: [
-          Container(
-            width: 39,
-            height: 39,
-            decoration: BoxDecoration(
-              gradient: CharmpionPalette.coastal,
-              borderRadius: BorderRadius.circular(13),
+          const Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: CharmpionWordmark(height: 44),
             ),
-            child: const Icon(Iconsax.heart5, color: Colors.white, size: 22),
           ),
-          const SizedBox(width: 10),
-          const Text('charmpion',
-              style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1,
-                  color: CharmpionPalette.ink)),
           const Spacer(),
           Badge(
             isLabelVisible: notices.unread.value > 0,
@@ -298,7 +310,7 @@ class _HomePageState extends State<HomePage> {
             if (cart.isNotEmpty)
               CircleAvatar(
                   radius: 8,
-                  backgroundColor: pink,
+                  backgroundColor: CharmpionPalette.lips,
                   child: Text('${cart.length}',
                       style:
                           const TextStyle(fontSize: 10, color: Colors.white))),
@@ -323,7 +335,7 @@ class _HomePageState extends State<HomePage> {
               fillColor: Colors.white.withValues(alpha: .86),
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
-                  borderSide: const BorderSide(color: Color(0xFFD4E3F0))),
+                  borderSide: const BorderSide(color: CharmpionPalette.line)),
               contentPadding: const EdgeInsets.symmetric(vertical: 15)),
         ),
       );
@@ -368,11 +380,11 @@ class _HomePageState extends State<HomePage> {
                   onTap: () => openBanner(target),
                   child: Stack(fit: StackFit.expand, children: [
                     CachedNetworkImage(
-                      imageUrl: '${banner['image_url']}',
+                      imageUrl: mediaUrl(banner['image_url']),
                       fit: BoxFit.cover,
                       errorWidget: (_, __, ___) => const DecoratedBox(
-                          decoration:
-                              BoxDecoration(gradient: CharmpionPalette.morning)),
+                          decoration: BoxDecoration(
+                              gradient: CharmpionPalette.morning)),
                     ),
                     const DecoratedBox(
                       decoration: BoxDecoration(
@@ -383,27 +395,34 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 120, 20),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('${banner['title'] ?? ''}',
-                              maxLines: 3,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 22,
-                                  height: 1.15,
-                                  fontWeight: FontWeight.w900)),
-                          if (target != null && target.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            const Text('Xem ngay →',
-                                style: TextStyle(
+                    // The text keeps to the left 58%, so the photo's subject
+                    // on the right stays clear.
+                    FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: .58,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 0, 18),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${banner['title'] ?? ''}',
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
                                     color: Colors.white,
-                                    fontWeight: FontWeight.w700)),
+                                    fontSize: 21,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w900)),
+                            if (target != null && target.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              const Text('Xem ngay →',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700)),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ]),
@@ -653,58 +672,68 @@ class _HomePageState extends State<HomePage> {
                     color: CharmpionPalette.ink)),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 98,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              scrollDirection: Axis.horizontal,
-              itemCount: designKinds.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                final item = designKinds[index];
-                return InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => Get.toNamed('/builder', arguments: item.kind),
-                  child: Container(
-                    width: 112,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Colors.white,
-                            item.tint.withValues(alpha: .29)
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                            color: item.tint.withValues(alpha: .42))),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: .76),
-                                  shape: BoxShape.circle),
-                              child: Icon(item.icon,
-                                  color: CharmpionPalette.deepSea, size: 19)),
-                          Text(item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: CharmpionPalette.ink)),
-                        ]),
-                  ),
-                );
-              },
-            ),
-          ),
+          Obx(() {
+            final offered = offeredKinds.value;
+            final kinds = [
+              for (final item in designKinds)
+                if (offered == null || offered.contains(item.kind)) item
+            ];
+            return SizedBox(
+              height: 98,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                scrollDirection: Axis.horizontal,
+                itemCount: kinds.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, index) {
+                  final item = kinds[index];
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => Get.toNamed('/builder', arguments: item.kind),
+                    child: Container(
+                      width: 112,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white,
+                              item.tint.withValues(alpha: .29)
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                              color: item.tint.withValues(alpha: .42))),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: .76),
+                                    shape: BoxShape.circle),
+                                child: Center(
+                                  child: KindIcon(item.kind,
+                                      color: CharmpionPalette.deepSea,
+                                      size: 22),
+                                )),
+                            Text(item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: CharmpionPalette.ink)),
+                          ]),
+                    ),
+                  );
+                },
+              ),
+            );
+          }),
         ]),
       );
 

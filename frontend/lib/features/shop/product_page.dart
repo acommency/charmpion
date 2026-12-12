@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:iconsax/iconsax.dart';
 import '../../app/data/api_service.dart';
 import '../../app/data/cart_service.dart';
 import '../../app/theme/charmpion_theme.dart';
@@ -16,8 +17,7 @@ class ProductPage extends StatefulWidget {
 
 class _ProductPageState extends State<ProductPage> {
   final api = Get.find<ApiService>();
-  late Future<Map<String, dynamic>> future =
-      api.product(id);
+  late Future<Map<String, dynamic>> future = api.product(id);
   late final int id = int.parse(Get.parameters['id']!);
   int quantity = 1;
   Map<String, dynamic>? reviews;
@@ -50,7 +50,9 @@ class _ProductPageState extends State<ProductPage> {
         existing: mine?['review'] as Map<String, dynamic>?)) {
       Get.snackbar('Cảm ơn bạn!', 'Đánh giá của bạn đã được lưu.',
           snackPosition: SnackPosition.BOTTOM);
-      setState(() => future = api.product(id));
+      setState(() {
+        future = api.product(id);
+      });
       await loadReviews();
     }
   }
@@ -75,7 +77,8 @@ class _ProductPageState extends State<ProductPage> {
       if (count == 0)
         const Padding(
             padding: EdgeInsets.only(top: 6),
-            child: Text('Chưa có đánh giá nào. Hãy là người đầu tiên sau khi nhận hàng nhé!',
+            child: Text(
+                'Chưa có đánh giá nào. Hãy là người đầu tiên sau khi nhận hàng nhé!',
                 style: TextStyle(color: CharmpionPalette.mutedInk)))
       else ...[
         Row(children: [
@@ -112,24 +115,22 @@ class _ProductPageState extends State<ProductPage> {
     ]));
   }
 
-  Widget relatedSection(List related) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-                padding: EdgeInsets.only(bottom: 10),
-                child: Text('Có thể bạn cũng thích',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
-            SizedBox(
-                height: 250,
-                child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: related.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 12),
-                    itemBuilder: (context, index) => ProductCard(
-                        Map<String, dynamic>.from(related[index] as Map),
-                        width: 160))),
-          ]);
+  Widget relatedSection(List related) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: Text('Có thể bạn cũng thích',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+        SizedBox(
+            height: 268,
+            child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: related.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, index) => ProductCard(
+                    Map<String, dynamic>.from(related[index] as Map),
+                    width: 160))),
+      ]);
   void add(Map<String, dynamic> product, {bool buy = false}) {
     try {
       Get.find<CartService>().add(product, quantity: quantity);
@@ -160,25 +161,12 @@ class _ProductPageState extends State<ProductPage> {
             body: product == null
                 ? (snapshot.hasError
                     ? Notice(message(snapshot.error),
-                        retry: () => setState(() => future =
-                            api.product(id)))
+                        retry: () => setState(() => future = api.product(id)))
                     : const Center(child: CircularProgressIndicator()))
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                     children: [
-                        ClipRRect(
-                            borderRadius: BorderRadius.circular(24),
-                            child: SizedBox(
-                                height: 320,
-                                child: PageView(children: [
-                                  for (final image in product['images'] as List)
-                                    CachedNetworkImage(
-                                        imageUrl: '$image',
-                                        fit: BoxFit.cover,
-                                        errorWidget: (_, __, ___) => const Icon(
-                                            Icons.image_outlined,
-                                            size: 70))
-                                ]))),
+                        _Gallery(product['images'] as List? ?? const []),
                         const SizedBox(height: 20),
                         Text('${product['category'] ?? 'Charmpion'}',
                             style: const TextStyle(
@@ -260,4 +248,74 @@ class _ProductPageState extends State<ProductPage> {
                                   child: const Text('Mua ngay')))
                         ]))));
       });
+}
+
+/// The product's photos, one per page, with dots when there are several.
+/// A product without a usable photo shows a soft blue card.
+class _Gallery extends StatefulWidget {
+  const _Gallery(this.images);
+  final List images;
+
+  @override
+  State<_Gallery> createState() => _GalleryState();
+}
+
+class _GalleryState extends State<_Gallery> {
+  int page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    const fallback = ColoredBox(
+        color: CharmpionPalette.haze,
+        child: Center(
+            child:
+                Icon(Iconsax.heart, size: 64, color: CharmpionPalette.sea)));
+    final images = widget.images;
+    // Shop photos are usually portrait (handmade pieces shot top to bottom),
+    // so the gallery is taller than it is wide, within reason on big screens.
+    final height =
+        (MediaQuery.sizeOf(context).width * 1.2).clamp(300.0, 560.0).toDouble();
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(24),
+        child: SizedBox(
+            height: height,
+            child: images.isEmpty
+                ? fallback
+                : Stack(children: [
+                    PageView(
+                        onPageChanged: (value) => setState(() => page = value),
+                        children: [
+                          for (final image in images)
+                            CachedNetworkImage(
+                                imageUrl: mediaUrl(image),
+                                fit: BoxFit.cover,
+                                placeholder: (_, __) => fallback,
+                                errorWidget: (_, __, ___) => fallback)
+                        ]),
+                    if (images.length > 1)
+                      Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 12,
+                          child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                for (var i = 0; i < images.length; i++)
+                                  AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 200),
+                                      margin: const EdgeInsets.symmetric(
+                                          horizontal: 3),
+                                      width: i == page ? 18 : 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                          color: i == page
+                                              ? Colors.white
+                                              : Colors.white
+                                                  .withValues(alpha: .6),
+                                          borderRadius:
+                                              BorderRadius.circular(4)))
+                              ]))
+                  ])));
+  }
 }

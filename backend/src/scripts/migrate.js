@@ -111,11 +111,81 @@ async function adminAndSecurity(connection, { column }) {
   ) ENGINE=InnoDB`);
 }
 
+async function shippingAndMedia(_connection, { column }) {
+  await column('orders', 'shipping_fee', 'DECIMAL(12,0) NOT NULL DEFAULT 0');
+}
+
+// Charms move from the app's code to the database so admins can manage them.
+async function studioCharms(connection, { column }) {
+  // NULL stock means the shop does not count this charm.
+  await connection.query('ALTER TABLE charms MODIFY stock INT NULL DEFAULT NULL');
+  await column('charms', 'sort_order', 'INT NOT NULL DEFAULT 0');
+  await column('charms', 'legacy_index', 'TINYINT UNSIGNED NULL UNIQUE');
+  await column('charms', 'icon', 'VARCHAR(40) NULL');
+  await column('charms', 'color', 'VARCHAR(9) NULL');
+  await column('charms', 'shape', "ENUM('round','cutout') NOT NULL DEFAULT 'round'");
+  const { legacyCharms } = require('../services/studio');
+  for (const [index, charm] of legacyCharms.entries()) {
+    await connection.execute(`INSERT IGNORE INTO charms(name,price,icon,color,stock,legacy_index,sort_order,is_active)
+      VALUES (?,?,?,?,NULL,?,?,1)`, [charm.name, charm.price, charm.icon, charm.color, index, index]);
+  }
+}
+
+// Real photos for Charm Studio: the strings, chains and cases charms go on
+// ("dây & phôi"), and how each charm is fitted to them.
+async function studioBases(connection, { column }) {
+  await connection.query(`CREATE TABLE IF NOT EXISTS studio_bases (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    kind VARCHAR(30) NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    price DECIMAL(12,0) NOT NULL,
+    image_url VARCHAR(500) NULL,
+    -- Points along the string where charms go, as fractions of the photo's
+    -- width and height: [[x,y],...]. closed: the string is a loop.
+    path_json JSON NULL,
+    closed BOOLEAN NOT NULL DEFAULT FALSE,
+    -- A charm's width as a fraction of the photo's longer side.
+    charm_size DECIMAL(4,3) NOT NULL DEFAULT 0.140,
+    max_pieces TINYINT UNSIGNED NOT NULL DEFAULT 8,
+    stock INT NULL DEFAULT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX studio_bases_kind (kind,is_active,sort_order)
+  ) ENGINE=InnoDB`);
+  // bead: threaded on the string; dangle: hangs from it on a small ring.
+  await column('charms', 'mount', "ENUM('bead','dangle') NOT NULL DEFAULT 'bead'");
+  // Size relative to other charms: 1 is the base's usual charm size.
+  await column('charms', 'scale', 'DECIMAL(3,2) NOT NULL DEFAULT 1.00');
+  // Cut-out photos were made to hang; the drawn beads stay threaded.
+  await connection.query("UPDATE charms SET mount='dangle' WHERE shape='cutout'");
+}
+
+// Strings can spread their charms evenly (a knotted cord bracelet) instead
+// of gathering them in the middle; charms can be limited to some kinds.
+async function studioLayouts(_connection, { column }) {
+  await column('studio_bases', 'layout', "ENUM('cluster','spread') NOT NULL DEFAULT 'cluster'");
+  // A JSON list of design kinds the charm goes on; NULL means every kind.
+  await column('charms', 'kinds', 'JSON NULL');
+}
+
+// Charms are sorted into groups (letter beads, pearls, pendants...) so
+// customers can find them among many.
+async function charmGroups(_connection, { column }) {
+  await column('charms', 'group_name', 'VARCHAR(40) NULL');
+}
+
 const steps = [
   ['002_customer_commerce', customerCommerce],
   ['003_shop_features', shopFeatures],
   ['004_orders_and_notifications', ordersAndNotifications],
   ['005_admin_and_security', adminAndSecurity],
+  ['006_shipping_and_media', shippingAndMedia],
+  ['007_studio_charms', studioCharms],
+  ['008_studio_bases', studioBases],
+  ['009_studio_layouts', studioLayouts],
+  ['010_charm_groups', charmGroups],
 ];
 
 if (require.main === module) {

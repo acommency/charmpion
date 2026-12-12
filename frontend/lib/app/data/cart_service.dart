@@ -19,8 +19,7 @@ class CartService extends GetxService {
     items.assignAll(
         saved.whereType<Map>().map((item) => Map<String, dynamic>.from(item)));
     ever(items, (_) => _storage.write('shopping_cart', items.toList()));
-    debounce(items, (_) => _push(),
-        time: const Duration(milliseconds: 700));
+    debounce(items, (_) => _push(), time: const Duration(milliseconds: 700));
     final api = _api;
     if (api != null) {
       ever(api.user, _onAccountChanged);
@@ -33,15 +32,27 @@ class CartService extends GetxService {
   Future<void> _onAccountChanged(Map<String, dynamic>? user) async {
     final id = user?['id'];
     if (id == _accountId) return;
-    final signedOut = id == null && _accountId != null;
+    final previous = _accountId;
+    final signedOut = id == null && previous != null;
     _accountId = id;
     if (signedOut) {
+      // Charm Studio designs are not stored on the account, so keep them on
+      // this device for that account only.
+      _storage.write('cart_designs_$previous',
+          items.where((item) => item['design'] is Map).toList());
       _applyingServerCart = true;
       items.clear();
       _applyingServerCart = false;
       return;
     }
     if (id == null) return;
+    final kept = _storage.read<List>('cart_designs_$id') ?? [];
+    for (final design in kept.whereType<Map>()) {
+      if (!items.any((item) => item['id'] == design['id'])) {
+        items.add(Map<String, dynamic>.from(design));
+      }
+    }
+    _storage.remove('cart_designs_$id');
     final api = _api!;
     try {
       final saved = await api.cart();
@@ -106,14 +117,27 @@ class CartService extends GetxService {
     }
   }
 
+  /// The cart line id of a design. The same charms on another string are a
+  /// different line.
+  static String designKey(String kind, List<int> charmIds,
+          {bool legacy = false, int? baseId}) =>
+      legacy
+          ? 'design:$kind:${charmIds.join('-')}'
+          : 'design:$kind${baseId == null ? '' : ':b$baseId'}:c${charmIds.join('-')}';
+
   /// Adds a Charm Studio design. The server prices it again at checkout.
+  /// [legacy] designs (from older orders) list positions in the original
+  /// charm catalogue instead of charm ids.
   void addDesign(
       {required String kind,
       required String name,
-      required List<int> pieces,
+      required List<int> charmIds,
       required List<String> charms,
-      required int price}) {
-    final key = 'design:$kind:${pieces.join('-')}';
+      required int price,
+      String? imageUrl,
+      int? baseId,
+      bool legacy = false}) {
+    final key = designKey(kind, charmIds, legacy: legacy, baseId: baseId);
     final index = items.indexWhere((item) => item['id'] == key);
     if (index >= 0) {
       quantity(index, ((items[index]['quantity'] as num?)?.toInt() ?? 1) + 1);
@@ -125,7 +149,13 @@ class CartService extends GetxService {
       'price': price,
       'stock': 20,
       'quantity': 1,
-      'design': {'kind': kind, 'pieces': pieces, 'charms': charms},
+      if (imageUrl != null) 'image_url': imageUrl,
+      'design': {
+        'kind': kind,
+        if (baseId != null && !legacy) 'base_id': baseId,
+        legacy ? 'pieces' : 'charm_ids': charmIds,
+        'charms': charms
+      },
     });
   }
 
@@ -144,7 +174,12 @@ class CartService extends GetxService {
           ? {
               'design': {
                 'kind': item['design']['kind'],
-                'pieces': item['design']['pieces']
+                if (item['design']['base_id'] != null)
+                  'base_id': item['design']['base_id'],
+                if (item['design']['charm_ids'] != null)
+                  'charm_ids': item['design']['charm_ids']
+                else
+                  'pieces': item['design']['pieces']
               },
               'quantity': item['quantity'] ?? 1
             }

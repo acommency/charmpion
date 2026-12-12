@@ -29,6 +29,7 @@ class CharmpionApp extends StatelessWidget {
             primary: CharmpionPalette.deepSea,
             secondary: CharmpionPalette.blush,
             tertiary: CharmpionPalette.cherry,
+            error: CharmpionPalette.cherry,
           ),
           appBarTheme: const AppBarTheme(
             backgroundColor: CharmpionPalette.clean,
@@ -46,6 +47,52 @@ class CharmpionApp extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
+          ),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: CharmpionPalette.deepSea,
+              side: const BorderSide(color: CharmpionPalette.heaven),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.white,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: CharmpionPalette.line),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide:
+                  const BorderSide(color: CharmpionPalette.sea, width: 1.6),
+            ),
+          ),
+          chipTheme: const ChipThemeData(
+            backgroundColor: Colors.white,
+            selectedColor: CharmpionPalette.haze,
+            side: BorderSide(color: CharmpionPalette.line),
+          ),
+          cardTheme: CardThemeData(
+            color: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: CharmpionPalette.haze),
+            ),
+          ),
+          snackBarTheme: const SnackBarThemeData(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: CharmpionPalette.ink,
+          ),
+          badgeTheme: const BadgeThemeData(
+            backgroundColor: CharmpionPalette.lips,
+          ),
+          progressIndicatorTheme: const ProgressIndicatorThemeData(
+            color: CharmpionPalette.sea,
           ),
           fontFamily: 'Roboto',
         ),

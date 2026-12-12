@@ -20,7 +20,7 @@ class Stars extends StatelessWidget {
                     ? Icons.star_half_rounded
                     : Icons.star_outline_rounded,
             size: size,
-            color: const Color(0xFFF5A623));
+            color: CharmpionPalette.gold);
       }));
 }
 
@@ -101,7 +101,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                                 ? Icons.star_rounded
                                 : Icons.star_outline_rounded,
                             size: 36,
-                            color: const Color(0xFFF5A623))))),
+                            color: CharmpionPalette.gold)))),
             const SizedBox(height: 8),
             TextField(
                 controller: comment,
@@ -109,7 +109,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                 maxLines: 4,
                 decoration: field('Chia sẻ cảm nhận của bạn (không bắt buộc)')),
             if (error != null)
-              Text(error!, style: const TextStyle(color: Colors.red)),
+              Text(error!, style: const TextStyle(color: CharmpionPalette.cherry)),
             const SizedBox(height: 8),
             FilledButton(
                 onPressed: busy ? null : submit,

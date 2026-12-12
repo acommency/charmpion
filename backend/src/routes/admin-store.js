@@ -3,13 +3,15 @@
 const router = require('express').Router();
 const { z } = require('zod');
 const db = require('../config/db');
-const { idSchema, route, httpError } = require('../lib/http');
+const { idSchema, route, httpError, contains, transaction } = require('../lib/http');
+const imports = require('../lib/import');
+const { imageUrl, saveImage } = require('../services/uploads');
+const settings = require('../services/settings');
 
 const pageSchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   search: z.string().trim().max(100).optional().default(''),
 });
-const httpUrl = z.string().trim().max(500).url().refine(value => /^https?:\/\//i.test(value), 'Đường dẫn ảnh phải bắt đầu bằng http(s).');
 const slugify = value => value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd')
   .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 110) || 'danh-muc';
 
@@ -21,6 +23,26 @@ function duplicate(error, message) {
   if (error.code === 'ER_DUP_ENTRY') throw httpError(409, message);
   throw error;
 }
+
+// Image uploads for products and banners
+router.post('/uploads', route(async (req, res) => {
+  const url = await saveImage(req, res);
+  await audit(req, 'image.upload', 'upload', null, { url });
+  res.status(201).json({ url });
+}));
+
+// Shipping fee
+const shippingSchema = z.object({
+  fee: z.number().int().min(0).max(10000000),
+  free_from: z.number().int().min(0).max(999999999999).nullable(),
+});
+router.get('/settings/shipping', route(async (_req, res) => res.json(await settings.shipping())));
+router.put('/settings/shipping', route(async (req, res) => {
+  const data = shippingSchema.parse(req.body);
+  await settings.saveShipping(db, data);
+  await audit(req, 'settings.shipping', 'settings', null, data);
+  res.json(data);
+}));
 
 // Categories
 const categorySchema = z.object({
@@ -57,7 +79,7 @@ router.patch('/categories/:id', route(async (req, res) => {
 // Banners
 const bannerSchema = z.object({
   title: z.string().trim().max(150).default(''),
-  image_url: httpUrl,
+  image_url: imageUrl,
   target_url: z.string().trim().max(300).regex(/^(|category:[a-z0-9-]+|product:\d+|studio|vouchers)$/,
     'Liên kết phải là category:<slug>, product:<id>, studio, vouchers hoặc để trống.').default(''),
   sort_order: z.number().int().min(0).max(100000).default(0),
@@ -91,6 +113,189 @@ router.delete('/banners/:id', route(async (req, res) => {
   if (!result.affectedRows) throw httpError(404, 'Không tìm thấy banner.');
   await audit(req, 'banner.delete', 'banner', id);
   res.json({ success: true });
+}));
+
+// Charm Studio charms. They are hidden rather than deleted, because past
+// orders and saved designs refer to them.
+const charmSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  price: z.number().int().min(0).max(10000000),
+  image_url: z.union([z.literal(''), imageUrl]).nullable().default(null),
+  // cutout: a transparent PNG drawn as is; round: any photo, cropped to a bead.
+  shape: z.enum(['round', 'cutout']).default('round'),
+  // bead: threaded on the string; dangle: hangs from it on a small ring.
+  // Left out, cut-out photos hang and round beads are threaded.
+  mount: z.enum(['bead', 'dangle']).optional(),
+  // Size next to other charms on the same string (1 = the usual size).
+  scale: z.number().min(0.5).max(2).default(1),
+  // Design kinds the charm goes on (bracelet, hair_clip...); null = all.
+  kinds: z.array(z.enum(['bracelet', 'keychain', 'phone_case', 'hair_clip', 'bag_charm', 'necklace'])).min(1).max(6)
+    .nullable().default(null),
+  // A group to find it by in Charm Studio (Hạt chữ, Mặt treo...).
+  group_name: z.string().trim().max(40).nullable().default(null).transform(value => value || null),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Màu phải có dạng #RRGGBB.').nullable().default(null),
+  stock: z.number().int().min(0).max(1000000).nullable().default(null),
+  sort_order: z.number().int().min(0).max(100000).default(0),
+  is_active: z.boolean().default(true),
+});
+const studio = require('../services/studio');
+async function charmById(id) {
+  const [[charm]] = await db.execute(`SELECT ${studio.charmColumns},
+    (SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id
+      WHERE o.status<>'cancelled' AND JSON_CONTAINS(oi.design_json->'$.charm_ids', CAST(c.id AS JSON))) AS used_in
+    FROM charms c WHERE c.id=?`, [id]);
+  if (!charm) throw httpError(404, 'Không tìm thấy charm.');
+  return { ...studio.normalize(charm), used_in: Number(charm.used_in) };
+}
+router.get('/charms', route(async (_req, res) => {
+  const [rows] = await db.execute(`SELECT ${studio.charmColumns} FROM charms ORDER BY is_active DESC, sort_order, id`);
+  res.json({ data: rows.map(studio.normalize), max_pieces: studio.MAX_PIECES });
+}));
+router.get('/charms/:id', route(async (req, res) => res.json(await charmById(idSchema.parse(req.params.id)))));
+const mountFor = charm => charm.mount ?? (charm.shape === 'cutout' ? 'dangle' : 'bead');
+// Charm values as stored: the kinds list is kept as JSON.
+const charmValue = (key, value) => (key === 'kinds' && value !== null ? JSON.stringify([...new Set(value)]) : value);
+router.post('/charms', route(async (req, res) => {
+  const data = charmSchema.parse(req.body);
+  const [result] = await db.execute(`INSERT INTO charms(name,price,image_url,shape,mount,scale,kinds,group_name,color,stock,sort_order,is_active)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [data.name, data.price, data.image_url || null, data.shape, mountFor(data), data.scale,
+    charmValue('kinds', data.kinds), data.group_name, data.color, data.stock, data.sort_order, data.is_active]);
+  await audit(req, 'charm.create', 'charm', result.insertId, data);
+  res.status(201).json(await charmById(result.insertId));
+}));
+router.patch('/charms/:id', route(async (req, res) => {
+  const id = idSchema.parse(req.params.id);
+  const data = charmSchema.partial().strict().parse(req.body);
+  if (data.image_url === '') data.image_url = null;
+  const fields = Object.entries(data).filter(([, value]) => value !== undefined);
+  if (!fields.length) throw httpError(400, 'Không có thay đổi nào.');
+  const [result] = await db.execute(`UPDATE charms SET ${fields.map(([key]) => `${key}=?`).join(',')} WHERE id=?`,
+    [...fields.map(([key, value]) => charmValue(key, value)), id]);
+  if (!result.affectedRows) throw httpError(404, 'Không tìm thấy charm.');
+  await audit(req, 'charm.update', 'charm', id, data);
+  res.json(await charmById(id));
+}));
+
+// Many charms at once, from a spreadsheet. A row with a Mã (id), or with the
+// name of an existing charm, updates it; other rows add new charms. Columns
+// left out of the sheet keep their values. With dry_run nothing is saved and
+// the reply says what would happen; otherwise any bad row cancels the import.
+const charmLabels = { id: 'Mã', name: 'Tên', price: 'Giá', image_url: 'Ảnh', shape: 'Kiểu ảnh',
+  mount: 'Kiểu gắn', scale: 'Cỡ', kinds: 'Dùng cho', group_name: 'Nhóm', color: 'Màu', stock: 'Tồn kho', sort_order: 'Thứ tự', is_active: 'Hiển thị' };
+const charmImportRow = charmSchema.partial().extend({ id: z.number().int().positive().optional() }).strict();
+router.post('/charms/import', route(async (req, res) => {
+  const { rows, dry_run: dryRun } = imports.requestSchema.parse(req.body);
+  const errors = [];
+  const parsed = imports.parseRows(rows, charmImportRow, charmLabels, errors);
+  const actions = await transaction(async connection => {
+    const [existing] = await connection.query(
+      'SELECT id,name,price,image_url,shape,mount,scale,kinds,group_name,color,stock,sort_order,is_active FROM charms FOR UPDATE');
+    const planned = [];
+    for (const row of imports.matchRows(parsed, existing, errors, 'charm')) {
+      const fields = { ...row.fields };
+      if (fields.image_url === '') fields.image_url = null;
+      if (!row.id) {
+        const full = charmSchema.safeParse(fields);
+        if (!full.success) { errors.push({ line: row.line, message: imports.describe(full.error, charmLabels) }); continue; }
+        planned.push({ line: row.line, action: 'create', name: full.data.name, fields: { ...full.data, image_url: full.data.image_url || null } });
+      } else {
+        const changes = Object.entries(fields).filter(([key, value]) => !imports.same(row.current[key], value));
+        planned.push({ line: row.line, action: changes.length ? 'update' : 'unchanged', id: row.id,
+          name: fields.name ?? row.current.name, fields: Object.fromEntries(changes) });
+      }
+    }
+    if (dryRun || errors.length) return planned;
+    for (const action of planned) {
+      const { fields } = action;
+      if (action.action === 'create') {
+        const [result] = await connection.execute(`INSERT INTO charms(name,price,image_url,shape,mount,scale,kinds,group_name,color,stock,sort_order,is_active)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [fields.name, fields.price, fields.image_url, fields.shape, mountFor(fields), fields.scale,
+          charmValue('kinds', fields.kinds), fields.group_name, fields.color, fields.stock, fields.sort_order, fields.is_active]);
+        action.id = result.insertId;
+      } else if (action.action === 'update') {
+        // Keys come from charmSchema, so they are known column names.
+        const entries = Object.entries(fields);
+        await connection.execute(`UPDATE charms SET ${entries.map(([key]) => `${key}=?`).join(',')} WHERE id=?`,
+          [...entries.map(([key, value]) => charmValue(key, value)), action.id]);
+      }
+    }
+    return planned;
+  });
+  const result = imports.summary(dryRun, actions.map(({ fields: _fields, ...action }) => action), errors);
+  if (!dryRun && errors.length) {
+    return res.status(422).json({ message: `Có ${errors.length} dòng lỗi nên chưa nhập dòng nào. Hãy sửa rồi thử lại.`, ...result });
+  }
+  if (!dryRun) await audit(req, 'charm.import', 'charm', null, { created: result.created, updated: result.updated });
+  res.json(result);
+}));
+
+// Strings, chains and cases charms go on ("dây & phôi"), each with a real
+// photo and the line along it where charms sit. Hidden rather than deleted,
+// like charms, because past orders refer to them.
+const point = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
+const baseSchema = z.object({
+  kind: z.enum(Object.keys(studio.kinds)),
+  name: z.string().trim().min(2).max(80),
+  price: z.number().int().min(0).max(100000000),
+  image_url: z.union([z.literal(''), imageUrl]).nullable().default(null),
+  path: z.array(point).max(60).default([]),
+  closed: z.boolean().default(false),
+  // cluster: charms side by side in the middle; spread: evenly along it.
+  layout: z.enum(['cluster', 'spread']).default('cluster'),
+  charm_size: z.number().min(0.03).max(0.5).default(0.18),
+  max_pieces: z.number().int().min(1).max(studio.PIECES_LIMIT).default(studio.MAX_PIECES),
+  stock: z.number().int().min(0).max(1000000).nullable().default(null),
+  sort_order: z.number().int().min(0).max(100000).default(0),
+  is_active: z.boolean().default(true),
+});
+// A string customers can pick needs its photo and at least two points.
+function checkBase(base) {
+  if (!base.is_active) return;
+  if (!base.image_url) throw httpError(400, 'Hãy thêm ảnh dây trước khi cho hiển thị.');
+  if (base.path.length < 2) throw httpError(400, 'Hãy chạm ít nhất 2 điểm dọc theo dây để đánh dấu chỗ gắn charm.');
+}
+const baseRow = base => ({ ...base, image_url: base.image_url || null, path_json: JSON.stringify(base.path) });
+const baseFields = ['kind', 'name', 'price', 'image_url', 'path_json', 'closed', 'layout', 'charm_size', 'max_pieces', 'stock', 'sort_order', 'is_active'];
+async function baseById(id) {
+  const [[base]] = await db.execute(`SELECT ${studio.baseColumns},
+    (SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id
+      WHERE o.status<>'cancelled' AND JSON_EXTRACT(oi.design_json,'$.base_id')=b.id) AS used_in
+    FROM studio_bases b WHERE b.id=?`, [id]);
+  if (!base) throw httpError(404, 'Không tìm thấy dây.');
+  return { ...studio.normalizeBase(base), used_in: Number(base.used_in) };
+}
+router.get('/studio-bases', route(async (_req, res) => {
+  const [rows] = await db.execute(`SELECT ${studio.baseColumns} FROM studio_bases ORDER BY is_active DESC, kind, sort_order, id`);
+  res.json({ data: rows.map(studio.normalizeBase), kinds: studio.kinds });
+}));
+router.get('/studio-bases/:id', route(async (req, res) => res.json(await baseById(idSchema.parse(req.params.id)))));
+router.post('/studio-bases', route(async (req, res) => {
+  const data = baseSchema.parse(req.body);
+  checkBase(data);
+  const row = baseRow(data);
+  const [result] = await db.execute(`INSERT INTO studio_bases(${baseFields.join(',')}) VALUES (${baseFields.map(() => '?').join(',')})`,
+    baseFields.map(key => row[key]));
+  await audit(req, 'studio_base.create', 'studio_base', result.insertId, data);
+  res.status(201).json(await baseById(result.insertId));
+}));
+router.patch('/studio-bases/:id', route(async (req, res) => {
+  const id = idSchema.parse(req.params.id);
+  const data = baseSchema.partial().strict().parse(req.body);
+  const fields = Object.entries(data).filter(([, value]) => value !== undefined);
+  if (!fields.length) throw httpError(400, 'Không có thay đổi nào.');
+  await transaction(async connection => {
+    const [[current]] = await connection.execute(`SELECT ${studio.baseColumns} FROM studio_bases WHERE id=? FOR UPDATE`, [id]);
+    if (!current) throw httpError(404, 'Không tìm thấy dây.');
+    const next = { ...studio.normalizeBase(current), ...data };
+    checkBase(next);
+    const row = baseRow(next);
+    const changed = baseFields.filter(key => key === 'path_json' ? data.path !== undefined : data[key] !== undefined);
+    // Keys come from baseFields, so they are known column names.
+    await connection.execute(`UPDATE studio_bases SET ${changed.map(key => `${key}=?`).join(',')} WHERE id=?`,
+      [...changed.map(key => row[key]), id]);
+  });
+  await audit(req, 'studio_base.update', 'studio_base', id, data);
+  res.json(await baseById(id));
 }));
 
 // Vouchers
@@ -141,7 +346,7 @@ router.patch('/coupons/:id', route(async (req, res) => {
 // Customers
 router.get('/users', route(async (req, res) => {
   const { page, search } = pageSchema.parse(req.query);
-  const like = `%${search}%`;
+  const like = contains(search);
   const [data] = await db.execute(`SELECT u.id,u.name,u.email,u.phone,u.role,u.is_locked,u.created_at,
     (SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id) AS order_count,
     (SELECT COALESCE(SUM(o.total_amount),0) FROM orders o WHERE o.user_id=u.id AND o.payment_status='paid') AS total_spent

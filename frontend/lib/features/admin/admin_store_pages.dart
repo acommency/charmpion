@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import 'admin_images.dart';
 import 'admin_ui.dart';
 
 ApiService get _api => Get.find<ApiService>();
@@ -41,7 +42,9 @@ class _AdminListPageState extends State<_AdminListPage> {
 
   Future<void> reload() async {
     final next = load();
-    setState(() => future = next);
+    setState(() {
+      future = next;
+    });
     await next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
   }
 
@@ -88,7 +91,9 @@ class _AdminListPageState extends State<_AdminListPage> {
       );
 }
 
-Future<bool> _form(BuildContext context, String title,
+Future<bool> _form(
+    BuildContext context,
+    String title,
     List<Widget> Function(StateSetter setState) fields,
     Future<void> Function() save) async {
   final key = GlobalKey<FormState>();
@@ -157,6 +162,52 @@ String? _number(String? value, {bool optional = false}) {
       : null;
 }
 
+// Shipping fee ----------------------------------------------------------
+
+/// Opens the shipping fee settings. A fee of 0 means free shipping for all
+/// orders; the threshold waives the fee from that goods total (before vouchers).
+Future<void> editShippingSettings(BuildContext context) async {
+  Map<String, dynamic> current;
+  try {
+    current = await _api.shippingSettings();
+  } catch (e) {
+    _toast(adminError(e));
+    return;
+  }
+  if (!context.mounted) return;
+  final fee = TextEditingController(text: '${current['fee'] ?? 0}');
+  final freeFrom = TextEditingController(text: '${current['free_from'] ?? ''}');
+  final saved = await _form(
+      context,
+      'Phí vận chuyển',
+      (setState) => [
+            const Text(
+                'Áp dụng cho đơn đặt từ bây giờ. Đơn đã đặt giữ nguyên phí cũ.'),
+            TextFormField(
+                controller: fee,
+                keyboardType: TextInputType.number,
+                validator: (v) {
+                  final n = int.tryParse(v?.trim() ?? '');
+                  return n == null || n < 0 || n > 10000000
+                      ? 'Nhập số tiền từ 0 đến 10.000.000.'
+                      : null;
+                },
+                decoration: _field('Phí mỗi đơn (₫)', hint: '0 = miễn phí')),
+            TextFormField(
+                controller: freeFrom,
+                keyboardType: TextInputType.number,
+                validator: (v) => _number(v, optional: true),
+                decoration: _field('Miễn phí cho đơn từ (₫)',
+                    hint: 'Để trống nếu không áp dụng')),
+          ],
+      () => _api.saveShippingSettings(
+          int.parse(fee.text.trim()),
+          freeFrom.text.trim().isEmpty
+              ? null
+              : int.parse(freeFrom.text.trim())));
+  if (saved) _toast('Đã lưu phí vận chuyển.');
+}
+
 // Categories ------------------------------------------------------------
 
 class AdminCategoriesPage extends StatelessWidget {
@@ -178,8 +229,8 @@ class AdminCategoriesPage extends StatelessWidget {
                   decoration: _field('Tên danh mục')),
               TextFormField(
                   controller: slug,
-                  decoration: _field('Slug (để trống sẽ tự tạo)',
-                      hint: 'vong-tay')),
+                  decoration:
+                      _field('Slug (để trống sẽ tự tạo)', hint: 'vong-tay')),
               TextFormField(
                   controller: order,
                   keyboardType: TextInputType.number,
@@ -230,31 +281,116 @@ class AdminCategoriesPage extends StatelessWidget {
 class AdminBannersPage extends StatelessWidget {
   const AdminBannersPage({super.key});
 
+  /// Reads a banner link such as `category:vong-tay` as plain words.
+  static String describe(Object? target) {
+    final value = '${target ?? ''}';
+    if (value.isEmpty) return 'Không liên kết';
+    if (value == 'studio') return 'Mở Charm Studio';
+    if (value == 'vouchers') return 'Mở trang voucher';
+    if (value.startsWith('category:')) {
+      return 'Danh mục ${value.substring(9)}';
+    }
+    if (value.startsWith('product:')) return 'Sản phẩm #${value.substring(8)}';
+    return value;
+  }
+
   static Future<bool> edit(BuildContext context,
       [Map<String, dynamic>? row]) async {
+    List<Map<String, dynamic>> categories;
+    List<Map<String, dynamic>> products;
+    try {
+      final loaded = await Future.wait([_api.categories(), _api.products()]);
+      categories = List<Map<String, dynamic>>.from(loaded[0]);
+      products = List<Map<String, dynamic>>.from(loaded[1]);
+    } catch (e) {
+      _toast(adminError(e));
+      return false;
+    }
+    if (!context.mounted) return false;
     final title = TextEditingController(text: '${row?['title'] ?? ''}');
     final image = TextEditingController(text: '${row?['image_url'] ?? ''}');
-    final target = TextEditingController(text: '${row?['target_url'] ?? ''}');
     final order = TextEditingController(text: '${row?['sort_order'] ?? 0}');
     var active = row?['is_active'] != false;
+    final current = '${row?['target_url'] ?? ''}';
+    var kind = current.startsWith('category:')
+        ? 'category'
+        : current.startsWith('product:')
+            ? 'product'
+            : current;
+    String? category =
+        current.startsWith('category:') ? current.substring(9) : null;
+    String? product =
+        current.startsWith('product:') ? current.substring(8) : null;
+    String target() => switch (kind) {
+          'category' => 'category:$category',
+          'product' => 'product:$product',
+          _ => kind,
+        };
     return _form(
         context,
         row == null ? 'Thêm banner' : 'Sửa banner',
         (setState) => [
               TextFormField(
                   controller: title, decoration: _field('Tiêu đề trên banner')),
-              TextFormField(
+              AdminImageField(
                   controller: image,
-                  keyboardType: TextInputType.url,
-                  validator: (value) =>
-                      RegExp(r'^https?://').hasMatch(value?.trim() ?? '')
-                          ? null
-                          : 'Nhập đường dẫn ảnh bắt đầu bằng http(s)://',
-                  decoration: _field('Đường dẫn ảnh')),
-              TextFormField(
-                  controller: target,
-                  decoration: _field('Khi bấm vào',
-                      hint: 'category:vong-tay, product:5, studio, vouchers')),
+                  label: 'Ảnh banner (ngang, tỉ lệ khoảng 3:1)',
+                  required: true,
+                  aspectRatio: 3),
+              DropdownButtonFormField<String>(
+                  initialValue: kind,
+                  isExpanded: true,
+                  decoration: _field('Khi khách bấm vào banner'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('Không liên kết')),
+                    DropdownMenuItem(
+                        value: 'studio', child: Text('Mở Charm Studio')),
+                    DropdownMenuItem(
+                        value: 'vouchers', child: Text('Mở trang voucher')),
+                    DropdownMenuItem(
+                        value: 'category', child: Text('Mở một danh mục')),
+                    DropdownMenuItem(
+                        value: 'product', child: Text('Mở một sản phẩm')),
+                  ],
+                  onChanged: (value) => setState(() => kind = value ?? '')),
+              if (kind == 'category')
+                DropdownButtonFormField<String>(
+                    initialValue: category,
+                    isExpanded: true,
+                    decoration: _field('Danh mục'),
+                    validator: (value) =>
+                        value == null ? 'Hãy chọn danh mục.' : null,
+                    items: [
+                      if (category != null &&
+                          !categories.any((c) => c['slug'] == category))
+                        DropdownMenuItem(
+                            value: category,
+                            child: Text('$category (đang ẩn)')),
+                      for (final c in categories)
+                        DropdownMenuItem(
+                            value: '${c['slug']}', child: Text('${c['name']}')),
+                    ],
+                    onChanged: (value) => setState(() => category = value)),
+              if (kind == 'product')
+                DropdownButtonFormField<String>(
+                    initialValue: product,
+                    isExpanded: true,
+                    decoration: _field('Sản phẩm'),
+                    validator: (value) =>
+                        value == null ? 'Hãy chọn sản phẩm.' : null,
+                    items: [
+                      if (product != null &&
+                          !products.any((p) => '${p['id']}' == product))
+                        DropdownMenuItem(
+                            value: product,
+                            child: Text('Sản phẩm #$product (đang ẩn)')),
+                      for (final p in products)
+                        DropdownMenuItem(
+                            value: '${p['id']}',
+                            child: Text('${p['name']}',
+                                overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (value) => setState(() => product = value)),
               TextFormField(
                   controller: order,
                   keyboardType: TextInputType.number,
@@ -271,7 +407,7 @@ class AdminBannersPage extends StatelessWidget {
             {
               'title': title.text.trim(),
               'image_url': image.text.trim(),
-              'target_url': target.text.trim(),
+              'target_url': target(),
               'sort_order': int.parse(order.text.trim()),
               'is_active': active,
             },
@@ -286,18 +422,14 @@ class AdminBannersPage extends StatelessWidget {
         onCreate: (context) => edit(context),
         tile: (row, reload) => Card(
           clipBehavior: Clip.antiAlias,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             AspectRatio(
-                aspectRatio: 3,
-                child: Image.network('${row['image_url']}',
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const ColoredBox(
-                        color: CharmpionPalette.heaven,
-                        child: Center(child: Icon(Icons.broken_image))))),
+                aspectRatio: 3, child: AdminImage('${row['image_url']}')),
             ListTile(
               title: Text('${row['title'] ?? '(Không tiêu đề)'}'),
               subtitle: Text(
-                  '${row['target_url'] ?? 'Không liên kết'} · ${row['is_active'] == true ? 'Đang hiển thị' : 'Đang ẩn'}'),
+                  '${describe(row['target_url'])} · ${row['is_active'] == true ? 'Đang hiển thị' : 'Đang ẩn'}'),
               trailing: IconButton(
                   tooltip: 'Xóa banner',
                   icon: const Icon(Icons.delete_outline),
@@ -378,8 +510,9 @@ class AdminCouponsPage extends StatelessWidget {
                     if (type == 'percent' && n > 100) return 'Tối đa 100%.';
                     return null;
                   },
-                  decoration: _field(
-                      type == 'percent' ? 'Phần trăm giảm' : 'Số tiền giảm (₫)')),
+                  decoration: _field(type == 'percent'
+                      ? 'Phần trăm giảm'
+                      : 'Số tiền giảm (₫)')),
               TextFormField(
                   controller: minimum,
                   keyboardType: TextInputType.number,
@@ -390,12 +523,14 @@ class AdminCouponsPage extends StatelessWidget {
                     controller: cap,
                     keyboardType: TextInputType.number,
                     validator: (v) => _number(v, optional: true),
-                    decoration: _field('Giảm tối đa (₫, để trống = không giới hạn)')),
+                    decoration:
+                        _field('Giảm tối đa (₫, để trống = không giới hạn)')),
               TextFormField(
                   controller: uses,
                   keyboardType: TextInputType.number,
                   validator: (v) => _number(v, optional: true),
-                  decoration: _field('Tổng lượt dùng (để trống = không giới hạn)')),
+                  decoration:
+                      _field('Tổng lượt dùng (để trống = không giới hạn)')),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(expires == null
@@ -416,7 +551,8 @@ class AdminCouponsPage extends StatelessWidget {
                             context: context,
                             firstDate: now,
                             lastDate: DateTime(now.year + 5),
-                            initialDate: expires ?? now.add(const Duration(days: 30)));
+                            initialDate:
+                                expires ?? now.add(const Duration(days: 30)));
                         if (picked != null) {
                           setState(() => expires = DateTime(
                               picked.year, picked.month, picked.day, 23, 59));
@@ -514,9 +650,8 @@ class AdminUsersPage extends StatelessWidget {
           return Card(
             child: ListTile(
               leading: CircleAvatar(
-                  backgroundColor: locked
-                      ? CharmpionPalette.blush
-                      : CharmpionPalette.heaven,
+                  backgroundColor:
+                      locked ? CharmpionPalette.blush : CharmpionPalette.heaven,
                   child: Icon(locked
                       ? Icons.lock_outline
                       : isAdmin
@@ -541,8 +676,9 @@ class AdminUsersPage extends StatelessWidget {
                       child: Text(locked ? 'Mở khóa' : 'Khóa tài khoản')),
                   PopupMenuItem(
                       value: isAdmin ? 'customer' : 'admin',
-                      child: Text(
-                          isAdmin ? 'Gỡ quyền quản trị' : 'Cấp quyền quản trị')),
+                      child: Text(isAdmin
+                          ? 'Gỡ quyền quản trị'
+                          : 'Cấp quyền quản trị')),
                 ],
               ),
             ),
@@ -563,7 +699,8 @@ class AdminReviewsPage extends StatelessWidget {
         empty: 'Chưa có đánh giá nào.',
         tile: (row, reload) => Card(
           child: ListTile(
-            title: Text('${row['product_name']} · ${'★' * (row['rating'] as int)}'),
+            title: Text(
+                '${row['product_name']} · ${'★' * (row['rating'] as int)}'),
             subtitle: Text(
                 '${row['user_name']} · ${adminDate(row['created_at'])}${'${row['comment'] ?? ''}'.isEmpty ? '' : '\n${row['comment']}'}'),
             isThreeLine: '${row['comment'] ?? ''}'.isNotEmpty,

@@ -1,10 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import 'admin_images.dart';
 import 'admin_ui.dart';
+import 'import/admin_import_page.dart';
+import 'import/import_columns.dart';
 
 class AdminProductsPage extends StatefulWidget {
   const AdminProductsPage({super.key});
@@ -46,16 +50,27 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
     _load(1);
   }
 
+  Future<void> _importFile() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => const AdminImportPage(kind: ImportKind.products)));
+    if (mounted) _load(1);
+  }
+
   Future<void> _edit([Map<String, dynamic>? product]) async {
     final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => _ProductEditor(product: product),
+      builder: (_) => AdminProductEditor(product: product),
     ));
     if (changed == true && mounted) _load(product == null ? 1 : page);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Sản phẩm')),
+        appBar: AppBar(title: const Text('Sản phẩm'), actions: [
+          TextButton.icon(
+              onPressed: _importFile,
+              icon: const Icon(Icons.upload_file),
+              label: const Text('Nhập / xuất')),
+        ]),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _edit(),
           icon: const Icon(Icons.add),
@@ -115,7 +130,7 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
             child: image == null || image.isEmpty
                 ? _imageFallback()
                 : CachedNetworkImage(
-                    imageUrl: image,
+                    imageUrl: mediaUrl(image),
                     fit: BoxFit.cover,
                     placeholder: (_, __) => _imageFallback(),
                     errorWidget: (_, __, ___) => _imageFallback(),
@@ -133,26 +148,27 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
   }
 
   Widget _imageFallback() => const ColoredBox(
-        color: Color(0xFFE4EFF8),
+        color: CharmpionPalette.haze,
         child:
             Icon(Icons.inventory_2_outlined, color: CharmpionPalette.deepSea),
       );
 }
 
-class _ProductEditor extends StatefulWidget {
-  const _ProductEditor({this.product});
+class AdminProductEditor extends StatefulWidget {
+  const AdminProductEditor({super.key, this.product});
   final Map<String, dynamic>? product;
 
   @override
-  State<_ProductEditor> createState() => _ProductEditorState();
+  State<AdminProductEditor> createState() => _AdminProductEditorState();
 }
 
-class _ProductEditorState extends State<_ProductEditor> {
+class _AdminProductEditorState extends State<AdminProductEditor> {
   final api = Get.find<ApiService>();
   final form = GlobalKey<FormState>();
   late final TextEditingController name, description, price, stock, image;
   late Future<List<Map<String, dynamic>>> categories;
   late bool active;
+  late List<String> gallery;
   int? category;
   bool busy = false;
   String? error;
@@ -168,6 +184,7 @@ class _ProductEditorState extends State<_ProductEditor> {
     price = TextEditingController(text: product?['price']?.toString());
     stock = TextEditingController(text: product?['stock']?.toString() ?? '0');
     image = TextEditingController(text: product?['image_url'] as String?);
+    gallery = [for (final url in product?['images'] as List? ?? []) '$url'];
     category = product?['category_id'] as int?;
     active =
         !editing || product?['is_active'] == 1 || product?['is_active'] == true;
@@ -192,9 +209,14 @@ class _ProductEditorState extends State<_ProductEditor> {
       'image_url': image.text.trim(),
       'category_id': category,
       'is_active': active,
+      'images': gallery,
     };
     final original = widget.product;
     if (original != null) {
+      if (listEquals(gallery,
+          [for (final url in original['images'] as List? ?? []) '$url'])) {
+        payload.remove('images');
+      }
       final previous = {
         ...original,
         'description': original['description'] ?? '',
@@ -300,22 +322,15 @@ class _ProductEditorState extends State<_ProductEditor> {
                 decoration: _decoration('Mô tả'),
               ),
               const SizedBox(height: 10),
-              TextFormField(
-                controller: image,
-                maxLength: 500,
-                keyboardType: TextInputType.url,
-                decoration: _decoration('Đường dẫn ảnh'),
-                validator: (value) {
-                  final url = (value ?? '').trim();
-                  if (url.isEmpty) return null;
-                  final uri = Uri.tryParse(url);
-                  return uri != null &&
-                          ['https', 'http'].contains(uri.scheme) &&
-                          uri.host.isNotEmpty
-                      ? null
-                      : 'Nhập đường dẫn ảnh HTTP hoặc HTTPS.';
-                },
+              AdminImageField(
+                  controller: image, label: 'Ảnh chính', enabled: !busy),
+              const SizedBox(height: 16),
+              AdminGalleryField(
+                images: gallery,
+                enabled: !busy,
+                onChanged: (images) => setState(() => gallery = images),
               ),
+              const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Hiển thị trong cửa hàng'),

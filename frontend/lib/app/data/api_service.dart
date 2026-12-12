@@ -2,7 +2,26 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:get/get.dart';
+import 'package:get/get.dart' hide FormData, MultipartFile;
+import 'package:image_picker/image_picker.dart';
+
+const apiUrl = String.fromEnvironment('API_URL',
+    defaultValue: 'http://10.0.2.2:3000/api/v1');
+
+/// Images uploaded by the shop are stored as `/uploads/...` on the API
+/// server; other images are full addresses and are used as they are.
+/// The API may sit under a path (https://shop.vn/charm/api/v1) or be given
+/// relative to the web page (/api/v1), so the upload path is joined to the
+/// API base with its trailing /api/v1 removed.
+String mediaUrl(Object? value) => mediaUrlFor(apiUrl, value);
+
+String mediaUrlFor(String api, Object? value) {
+  final url = '${value ?? ''}';
+  if (!url.startsWith('/')) return url;
+  final base = Uri.base.resolve(api);
+  final prefix = base.path.replaceFirst(RegExp(r'/api/v1/?$'), '');
+  return base.replace(path: '$prefix$url').toString();
+}
 
 class ApiService extends GetxService {
   static const _storage = FlutterSecureStorage();
@@ -13,8 +32,7 @@ class ApiService extends GetxService {
   void onInit() {
     super.onInit();
     dio = Dio(BaseOptions(
-        baseUrl: const String.fromEnvironment('API_URL',
-            defaultValue: 'http://10.0.2.2:3000/api/v1'),
+        baseUrl: apiUrl,
         connectTimeout: const Duration(seconds: 12),
         receiveTimeout: const Duration(seconds: 12),
         headers: {'Content-Type': 'application/json'}));
@@ -81,8 +99,7 @@ class ApiService extends GetxService {
       List<Map<String, dynamic>>.from((await dio.get('/banners')).data['data']);
 
   Future<Map<String, dynamic>> productReviews(int id) async =>
-      Map<String, dynamic>.from(
-          (await dio.get('/products/$id/reviews')).data);
+      Map<String, dynamic>.from((await dio.get('/products/$id/reviews')).data);
   Future<Map<String, dynamic>> myReview(int id) async =>
       Map<String, dynamic>.from(
           (await dio.get('/products/$id/my-review')).data);
@@ -138,7 +155,9 @@ class ApiService extends GetxService {
   }
 
   Future<String> forgotPassword(String email) async =>
-      '${(await dio.post('/auth/forgot-password', data: {'email': email})).data['message']}';
+      '${(await dio.post('/auth/forgot-password', data: {
+            'email': email
+          })).data['message']}';
   Future<void> resetPassword(
       String email, String code, String newPassword) async {
     final r = await dio.post('/auth/reset-password',
@@ -278,13 +297,15 @@ class ApiService extends GetxService {
     }
   }
 
-  Future<Map<String, dynamic>> adminOrders(int page, String? status) async =>
-      Map<String, dynamic>.from((await dio.get('/admin/orders',
-              queryParameters: {
-            'page': page,
-            if (status != null) 'status': status
-          }))
-          .data);
+  Future<Map<String, dynamic>> adminOrders(int page, String? status,
+          {String search = ''}) async =>
+      Map<String, dynamic>.from(
+          (await dio.get('/admin/orders', queryParameters: {
+        'page': page,
+        if (status != null) 'status': status,
+        if (search.isNotEmpty) 'search': search,
+      }))
+              .data);
 
   Future<Map<String, dynamic>> adminOrder(int id) async =>
       Map<String, dynamic>.from((await dio.get('/admin/orders/$id')).data);
@@ -316,6 +337,26 @@ class ApiService extends GetxService {
     }
   }
 
+  /// Imports many charms or products from a spreadsheet's rows. With
+  /// [dryRun] nothing is saved and the reply says what would change. A
+  /// rejected import (422) still returns the reply, with its errors.
+  Future<Map<String, dynamic>> adminImport(
+      String resource, List<Map<String, Object?>> rows,
+      {bool dryRun = false}) async {
+    try {
+      final response = await dio.post('/admin/$resource/import',
+          data: {'rows': rows, 'dry_run': dryRun},
+          options: Options(receiveTimeout: const Duration(seconds: 60)));
+      return Map<String, dynamic>.from(response.data);
+    } on DioException catch (error) {
+      final body = error.response?.data;
+      if (error.response?.statusCode == 422 && body is Map) {
+        return Map<String, dynamic>.from(body);
+      }
+      rethrow;
+    }
+  }
+
   Future<void> adminDelete(String resource, int id) async {
     await dio.delete('/admin/$resource/$id');
   }
@@ -323,5 +364,33 @@ class ApiService extends GetxService {
   Future<void> saveShipment(int id, String carrier, String code) async {
     await dio.post('/admin/orders/$id/shipment',
         data: {'carrier': carrier, 'tracking_code': code});
+  }
+
+  /// Charm Studio's charms on sale, in the admin's order.
+  Future<Map<String, dynamic>> studioCatalog() async =>
+      Map<String, dynamic>.from((await dio.get('/studio/catalog')).data);
+
+  /// Uploads a product or banner photo and returns its `/uploads/...` path.
+  Future<String> uploadImage(XFile file) async =>
+      uploadBytes(await file.readAsBytes(), file.name);
+
+  Future<String> uploadBytes(List<int> bytes, String filename) async {
+    final form = FormData.fromMap({
+      'image': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    final response = await dio.post('/admin/uploads',
+        data: form,
+        options: Options(
+            sendTimeout: const Duration(seconds: 60),
+            receiveTimeout: const Duration(seconds: 60)));
+    return '${response.data['url']}';
+  }
+
+  Future<Map<String, dynamic>> shippingSettings() async =>
+      Map<String, dynamic>.from(
+          (await dio.get('/admin/settings/shipping')).data);
+  Future<void> saveShippingSettings(int fee, int? freeFrom) async {
+    await dio.put('/admin/settings/shipping',
+        data: {'fee': fee, 'free_from': freeFrom});
   }
 }

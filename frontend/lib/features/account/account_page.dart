@@ -149,6 +149,7 @@ class _AccountPageState extends State<AccountPage> {
                                         leading:
                                             const Icon(Icons.store_outlined),
                                         title: const Text('Quản lý cửa hàng'),
+                                        trailing: const Icon(Icons.chevron_right),
                                         onTap: () => Get.toNamed('/admin')),
                                 ])),
                             TextButton.icon(

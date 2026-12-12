@@ -2,7 +2,7 @@
 
 Ứng dụng bán charm Android bằng Flutter + GetX và REST API Express + MySQL 8. Workspace chia thành `frontend/` và `backend/`.
 
-Giao diện dùng bảng màu SEA `#4295CB`, HEAVEN `#97BBDF`, CLEAN `#FEF6F3`, BLUSH `#FFA9B5`, LIPS `#DF5E67`. Charm Studio cho tạo vòng tay, móc khóa, ốp điện thoại, kẹp tóc, dây túi và vòng cổ; bản phối được lưu cục bộ để xem và sửa lại.
+Giao diện dùng bảng màu SEA `#4295CB`, HEAVEN `#97BBDF`, CLEAN `#FEF6F3` (nền), BLUSH `#FFA9B5`, LIPS `#DF5E67` (tim yêu thích, số thông báo). Nút và tiêu đề dùng bản đậm của SEA `#205B81`, giá và chữ báo lỗi dùng bản đậm của LIPS `#AA394D` cho dễ đọc. Bảng màu nằm ở `frontend/lib/app/theme/charmpion_theme.dart`. Charm Studio cho tạo vòng tay, móc khóa, ốp điện thoại, kẹp tóc, dây túi và vòng cổ; bản phối được lưu cục bộ để xem và sửa lại.
 
 ## Mở app Android bằng giả lập trên máy đã được thiết lập
 
@@ -26,6 +26,7 @@ Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chu
 
 ## Chức năng mua hàng và tài khoản
 
+- **Logo Charmpion** ở đầu trang chủ, trang đăng nhập, icon app Android (adaptive icon nền HEAVEN `#97BBDF`), màn hình chờ và favicon web. Ảnh nằm ở `frontend/assets/brand/` (`logo.png`, `logo_mark.png`, `logo_wordmark.png`), icon Android ở `frontend/android/app/src/main/res/mipmap-*`, icon web ở `frontend/web/`.
 - Chạm vào sản phẩm để xem ảnh, mô tả, giá và tồn kho; chọn số lượng trước khi thêm giỏ.
 - Giỏ hàng lưu trên thiết bị và đồng bộ theo tài khoản khi đăng nhập (thiết kế Charm Studio chỉ lưu trên thiết bị). Thanh toán dùng giá và tồn kho trên máy chủ, có voucher và chống tạo đơn trùng khi thử lại.
 - **Tài khoản** có hồ sơ, số điện thoại, nhiều địa chỉ giao hàng, địa chỉ mặc định, mật khẩu và liên kết Google.
@@ -41,6 +42,25 @@ Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chu
 - **Quên mật khẩu**: gửi mã 6 số qua email, hiệu lực 15 phút, sai 5 lần phải xin mã mới. Cần cấu hình SMTP bên dưới; khi chưa cấu hình và không chạy production, mã được in ra log backend để thử.
 - Đăng nhập sai quá 10 lần trong 15 phút cho cùng email sẽ bị tạm chặn.
 - Admin có thêm: **Danh mục**, **Banner**, **Voucher**, **Khách hàng** (khóa tài khoản, cấp/gỡ quyền quản trị, có hiệu lực ngay) và **Đánh giá** (gỡ đánh giá vi phạm). Mọi thay đổi được ghi vào `admin_audit_logs`. Admin hủy đơn QR chưa thanh toán sẽ hủy luôn link payOS.
+- **Ảnh sản phẩm và banner**: admin bấm **Chọn ảnh từ máy** để tải ảnh JPG, PNG hoặc WebP (tối đa 5 MB, app tự thu nhỏ còn 1600px) hoặc vẫn dán đường dẫn ảnh. Mỗi sản phẩm có ảnh chính và tối đa 8 ảnh khác. Ảnh lưu trên máy chủ API tại `backend/uploads/` (đổi bằng `UPLOAD_DIR` trong `backend/.env`); thư mục này không được commit, cần sao lưu cùng database khi chuyển máy chủ.
+- **Phí vận chuyển**: admin đặt trong **Phí vận chuyển** (phí mỗi đơn và mức miễn phí theo tiền hàng trước voucher). Mặc định 0đ, tức miễn phí. Thanh toán hiện phí và số tiền cần mua thêm để được miễn phí; đơn đã đặt giữ phí lúc đặt.
+- **Mua lại**: đơn đã hoàn tất hoặc đã hủy có nút Mua lại, thêm lại các món vào giỏ theo giá và tồn kho hiện tại; món đã ngừng bán hoặc hết hàng được báo lại.
+- Trang tổng quan admin có danh sách **Sắp hết hàng** (còn 5 trở xuống), chạm để sửa tồn kho; số đơn hôm nay, doanh thu tháng này và biểu đồ cột 6 tháng. Ngày/tháng tính theo giờ cửa hàng (`SHOP_UTC_OFFSET_MINUTES`, mặc định 420 = UTC+7).
+- **Đơn hàng (admin)**: tìm theo mã đơn, tên, số điện thoại hoặc email khách. Chi tiết đơn có ảnh từng món, danh sách charm theo thứ tự của thiết kế Charm Studio, bảng tiền hàng/voucher/phí ship, nút gọi khách và sao chép địa chỉ, lịch sử xử lý kèm ghi chú và người thao tác.
+- **Charm Studio (admin)**: thêm, sửa, ẩn charm khách dùng để tự thiết kế; giá cộng thêm, tồn kho (để trống = không giới hạn) và thứ tự hiển thị. Charm đang hiển thị xuất hiện ngay trong Charm Studio của khách. Mỗi charm có **kiểu gắn**: *treo* (lủng lẳng dưới dây bằng khoen bạc, như mặt dây chuyền) hoặc *xỏ* (nằm trên dây và xoay theo dây, như hạt cườm), và **cỡ** so với charm khác (50–200%), và **Dùng cho** những mẫu nào (VD hạt xỏ dây: Vòng tay, Dây đeo; charm dán: Kẹp tóc). Khách chỉ thấy charm hợp với mẫu đang thiết kế; máy chủ cũng từ chối bản phối gắn charm sai mẫu. Một số ảnh charm được cắt từ ảnh chụp có giấy phép Creative Commons (CC0, CC BY, CC BY-SA); danh sách tác giả nằm ở `frontend/assets/credits/charm_photos.json` và hiện trong app ở **Charm Studio → nút ⓘ Nguồn ảnh charm** (giấy phép CC BY/BY-SA bắt buộc ghi nguồn; ảnh cắt từ ảnh BY-SA cũng mang giấy phép BY-SA). Khi thêm ảnh lấy từ nơi khác, nhớ bổ sung vào danh sách này. Charm có thể xếp vào **Nhóm** (Hạt chữ, Ngọc trai & pha lê, Mặt treo…); khi có từ 2 nhóm, Charm Studio hiện thanh lọc theo nhóm.
+- **Dây & phôi (admin)**: ảnh thật của dây, vòng, móc khách gắn charm lên. Chụp dây đặt trên giấy trắng, chụp thẳng từ trên xuống; app tự tách nền (kể cả phần nền lọt trong lòng vòng tay) rồi tải lên. Sau đó chạm lần lượt dọc theo sợi dây trên ảnh để đánh dấu chỗ gắn charm (vòng tay chụp nằm tròn thì chạm quanh cả vòng và bật **Vòng kín**), chọn cách xếp **Rải đều** (hạt cách đều trên cả đoạn, như vòng dây rút thắt nút) hoặc **Dồn ở giữa** (như mặt charm trên lắc tay), chỉnh **Cỡ charm** (tính theo cạnh dài của ảnh) và bấm **Xem như khách** để thử với charm thật của shop. Mỗi dây có giá, tồn kho, số charm tối đa (1–20) và dùng cho một mẫu (vòng tay, móc khóa…). Khi shop đã có dây, Charm Studio và trang chủ chỉ hiện những mẫu có dây; nếu chưa có dây nào thì hiện mọi mẫu với hình vẽ minh họa như trước.
+- **Charm Studio (khách)**: chọn mẫu → chọn dây → chạm charm để gắn. Charm xếp cạnh nhau ở mặt trước vòng (hoặc giữa dây), theo thứ tự đã chọn; chạm charm trên dây để dời trái/phải hoặc gỡ. Giá = giá dây + giá các charm, máy chủ tính lại khi thanh toán và trừ tồn kho cả dây lẫn charm. Chi tiết đơn (khách và admin) hiện ảnh bản phối trên dây thật để xưởng làm đúng thứ tự.
+  - **Ảnh charm tự tách nền**: chụp charm trên giấy trắng hoặc một nền trơn, đủ sáng, ít bóng đổ. App xóa nền ngay trên máy (không gửi ảnh ra dịch vụ ngoài), cắt sát và đưa về ảnh PNG vuông 512px trong suốt, để charm "treo" trên vòng như thật. Nền phức tạp thì ảnh được cắt vuông và hiện dạng hạt tròn; admin có thể đổi giữa "Ảnh tách nền" và "Hạt tròn". Phần nền nằm kín bên trong charm (ví dụ lỗ khoen) được giữ lại để không làm thủng charm.
+  - Đặt hàng trừ tồn kho charm, hủy đơn hoàn lại. Hết hàng thì khách không chọn được. Charm nên được ẩn thay vì xóa, để đơn và thiết kế cũ vẫn xem được.
+  - Thiết kế đã lưu, giỏ hàng và đơn từ phiên bản app trước (lưu charm theo số thứ tự) vẫn dùng được: 9 charm ban đầu được chuyển vào database với vị trí cũ.
+  - Chi tiết đơn (admin) hiện ảnh từng charm theo thứ tự để xưởng làm đúng.
+- **Nhập / xuất từ file** (trong Charm Studio và Sản phẩm của admin): thêm hoặc sửa nhiều charm, sản phẩm một lần.
+  - Đọc được Excel `.xlsx`/`.xlsm`, LibreOffice `.ods`, `.csv`/`.tsv`/`.txt` (CSV UTF-8, Google Sheets, Unicode Text của Excel), `.json` và `.zip` (bảng tính kèm ảnh). File `.xls` cũ cần lưu lại thành `.xlsx`. Dùng trang tính đầu tiên; dòng đầu là tiêu đề cột, không phân biệt hoa thường hay dấu, nhận cả tên tiếng Anh. Tối đa 500 dòng mỗi lần.
+  - Ảnh: dán ảnh vào ô (Excel 365 "Đặt trong ô", WPS) hoặc để ảnh nằm trên dòng; ghi tên file ảnh rồi chọn kèm ảnh hoặc nén ZIP; hoặc dán đường dẫn `https://`. Ảnh charm được tự tách nền như khi thêm từng charm; ảnh sản phẩm được thu về tối đa 1600px.
+  - Có mã (id) hoặc trùng tên thì cập nhật, còn lại thêm mới; cột không có trong file giữ nguyên giá trị cũ. Danh mục sản phẩm chưa có sẽ được tạo. Giá nhận `25000`, `25.000`, `25k`.
+  - Luôn xem trước kết quả từng dòng (thêm mới, cập nhật, không đổi, lỗi kèm lý do) trước khi lưu; dòng lỗi được bỏ qua. Máy chủ kiểm tra lại toàn bộ trong một transaction: còn dòng lỗi thì không lưu dòng nào.
+  - **Tải file mẫu** (có trang Hướng dẫn) và **Xuất danh sách** hiện có ra Excel để sửa rồi nhập lại. API: `POST /admin/charms/import`, `POST /admin/products/import` với `{rows, dry_run}`.
+- **Banner**: chọn hành động khi bấm (Charm Studio, trang voucher, một danh mục hoặc một sản phẩm) từ danh sách. Đường dẫn ảnh dán vào phải là `https://` vì bản Android release không tải ảnh `http://`.
 
 ### Gửi email (quên mật khẩu)
 
