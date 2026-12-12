@@ -8,6 +8,7 @@ import 'package:charmpion/features/cart/checkout_page.dart';
 import 'package:charmpion/features/shop/product_page.dart';
 import 'package:charmpion/features/orders/payment_page.dart';
 import 'package:charmpion/features/orders/orders_page.dart';
+import 'package:charmpion/features/shop/shop_ui.dart' show money;
 
 class MemoryCart extends CartService {
   @override
@@ -27,6 +28,11 @@ class ShopApi extends ApiService {
   late Completer<Map<String, dynamic>> created;
   int calls = 0, syncs = 0;
   Map<String, dynamic>? submitted;
+  Map<String, dynamic> quoteExtra = {};
+  String orderStatus = 'pending';
+  List<Map<String, dynamic>> orderItems = [
+    {'name': 'Daisy Dream', 'quantity': 2, 'unit_price': 89000}
+  ];
   @override
   // This test double intentionally bypasses production network initialization.
   // ignore: must_call_super
@@ -53,7 +59,8 @@ class ShopApi extends ApiService {
         'subtotal_amount': 178000,
         'discount_amount': code.isEmpty ? 0 : 17800,
         'total_amount': code.isEmpty ? 178000 : 160200,
-        'coupon_code': code.isEmpty ? null : 'WELCOME10'
+        'coupon_code': code.isEmpty ? null : 'WELCOME10',
+        ...quoteExtra,
       };
   @override
   Future<Map<String, dynamic>> createOrder(Map<String, dynamic> data,
@@ -73,14 +80,12 @@ class ShopApi extends ApiService {
         'subtotal_amount': 178000,
         'discount_amount': 0,
         'coupon_code': null,
-        'status': 'pending',
+        'status': orderStatus,
         'payment_method': 'cod',
         'shipping_name': 'Khách thử',
         'shipping_phone': '0901234567',
         'shipping_address': '12 Đường kiểm thử',
-        'items': [
-          {'name': 'Daisy Dream', 'quantity': 2, 'unit_price': 89000}
-        ],
+        'items': orderItems,
         'history': [
           {
             'status': 'pending',
@@ -150,6 +155,8 @@ void main() {
       GetPage(
           name: '/orders/:id',
           page: () => const Scaffold(body: Text('Đơn đã lưu'))),
+      GetPage(
+          name: '/cart', page: () => const Scaffold(body: Text('Giỏ hàng'))),
     ]));
     await tester.pumpAndSettle();
   }
@@ -167,26 +174,41 @@ void main() {
     await closeScreen(tester);
   });
   test('Charm Studio designs go to checkout as designs, not products', () {
-    cart.addDesign(
-        kind: 'bracelet',
-        name: 'Vòng tay tự thiết kế (2 charm)',
-        pieces: [0, 4],
-        charms: ['Tim yêu', 'Gấu bông'],
-        price: 119000);
-    cart.addDesign(
-        kind: 'bracelet',
-        name: 'Vòng tay tự thiết kế (2 charm)',
-        pieces: [0, 4],
-        charms: ['Tim yêu', 'Gấu bông'],
-        price: 119000);
+    for (var i = 0; i < 2; i++) {
+      cart.addDesign(
+          kind: 'bracelet',
+          name: 'Vòng tay tự thiết kế (2 charm)',
+          charmIds: [11, 15],
+          charms: ['Tim yêu', 'Gấu bông'],
+          price: 119000);
+    }
+    // A design saved in the cart by an older app version (catalogue positions).
+    cart.items.add({
+      'id': 'design:keychain:0',
+      'name': 'Móc khóa tự thiết kế (1 charm)',
+      'price': 81000,
+      'quantity': 1,
+      'design': {
+        'kind': 'keychain',
+        'pieces': [0],
+        'charms': ['Tim yêu']
+      },
+    });
     cart.add({'id': 3, 'name': 'Daisy', 'price': 89000, 'stock': 5});
     expect(cart.payload, [
       {
         'design': {
           'kind': 'bracelet',
-          'pieces': [0, 4]
+          'charm_ids': [11, 15]
         },
         'quantity': 2
+      },
+      {
+        'design': {
+          'kind': 'keychain',
+          'pieces': [0]
+        },
+        'quantity': 1
       },
       {'product_id': 3, 'quantity': 1},
     ]);
@@ -262,6 +284,69 @@ void main() {
     final button =
         tester.getRect(find.widgetWithText(OutlinedButton, 'Hủy đơn hàng'));
     expect(button.bottom, lessThanOrEqualTo(800));
+    await closeScreen(tester);
+  });
+  testWidgets('checkout shows the shipping fee and how much more ships free',
+      (tester) async {
+    api.quoteExtra = {
+      'shipping_fee': 30000,
+      'free_shipping_from': 300000,
+      'total_amount': 208000
+    };
+    cart.items.add({
+      'id': 1,
+      'name': 'Daisy Dream',
+      'price': 89000,
+      'stock': 5,
+      'quantity': 2
+    });
+    await screen(tester, '/checkout', const CheckoutPage());
+    expect(find.text(money(30000)), findsOneWidget);
+    expect(
+        find.text(
+            'Mua thêm ${money(122000)} để được miễn phí vận chuyển.'),
+        findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Địa chỉ đầy đủ'),
+        '12 Đường kiểm thử');
+    await tester.ensureVisible(find.text('Đặt hàng COD'));
+    await tester.tap(find.text('Đặt hàng COD'));
+    await tester.pump();
+    expect(api.submitted!['expected_total'], 208000);
+    api.created.complete({'id': 1, 'order_code': 'CHTEST'});
+    await closeScreen(tester);
+  });
+  testWidgets('buying a completed order again refills the cart',
+      (tester) async {
+    api.orderStatus = 'completed';
+    api.orderItems = [
+      {
+        'product_id': 1,
+        'name': 'Daisy Dream',
+        'quantity': 2,
+        'unit_price': 89000
+      },
+      {
+        'product_id': null,
+        'name': 'Vòng tay tự thiết kế (1 charm)',
+        'quantity': 1,
+        'unit_price': 101000,
+        'design': {
+          'kind': 'bracelet',
+          'pieces': [0],
+          'charms': ['Tim yêu']
+        }
+      },
+    ];
+    await screen(tester, '/order-check/1', const OrderDetailPage());
+    await tester.scrollUntilVisible(find.text('Mua lại'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Mua lại'));
+    await tester.pumpAndSettle();
+    expect(find.text('Giỏ hàng'), findsOneWidget);
+    expect(cart.items.map((item) => [item['id'], item['quantity']]), [
+      [1, 2],
+      ['design:bracelet:0', 1]
+    ]);
     await closeScreen(tester);
   });
 }

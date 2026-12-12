@@ -1,8 +1,41 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+import '../../app/data/api_service.dart' show mediaUrl;
 import '../../app/theme/charmpion_theme.dart';
+
+/// A small square picture of a product. Charm Studio designs and products
+/// without a photo show an icon instead.
+class ProductThumb extends StatelessWidget {
+  const ProductThumb(this.imageUrl,
+      {super.key, this.size = 56, this.design = false});
+  final Object? imageUrl;
+  final double size;
+  final bool design;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = '${imageUrl ?? ''}';
+    final fallback = ColoredBox(
+        color: design ? CharmpionPalette.blush : CharmpionPalette.haze,
+        child: Icon(design ? Icons.auto_awesome : Icons.inventory_2_outlined,
+            size: size * .45,
+            color: design ? Colors.white : CharmpionPalette.deepSea));
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(size * .22),
+        child: SizedBox.square(
+            dimension: size,
+            child: url.isEmpty
+                ? fallback
+                : CachedNetworkImage(
+                    imageUrl: mediaUrl(url),
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) => fallback,
+                    errorWidget: (_, __, ___) => fallback)));
+  }
+}
 
 const statuses = {
   'pending': 'Chờ xác nhận',
@@ -42,10 +75,14 @@ void showError(Object error) =>
 
 class Notice extends StatelessWidget {
   const Notice(this.text,
-      {super.key, this.retry, this.icon = Icons.inbox_outlined});
+      {super.key,
+      this.retry,
+      this.icon = Icons.inbox_outlined,
+      this.action = 'Thử lại'});
   final String text;
   final VoidCallback? retry;
   final IconData icon;
+  final String action;
   @override
   Widget build(BuildContext context) => Center(
       child: Padding(
@@ -54,8 +91,7 @@ class Notice extends StatelessWidget {
             Icon(icon, size: 42, color: CharmpionPalette.sea),
             const SizedBox(height: 14),
             Text(text, textAlign: TextAlign.center),
-            if (retry != null)
-              TextButton(onPressed: retry, child: const Text('Thử lại'))
+            if (retry != null) TextButton(onPressed: retry, child: Text(action))
           ])));
 }
 
@@ -91,16 +127,18 @@ class StatusBadge extends StatelessWidget {
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)));
 }
 
-Widget totalRow(String label, Object? amount, {bool strong = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(children: [
-      Expanded(child: Text(label)),
-      Text(money(amount),
-          style: TextStyle(
-              fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
-              fontSize: strong ? 20 : 15,
-              color: strong ? CharmpionPalette.cherry : null))
-    ]));
+Widget totalRow(String label, Object? amount,
+        {bool strong = false, String? text}) =>
+    Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Expanded(child: Text(label)),
+          Text(text ?? money(amount),
+              style: TextStyle(
+                  fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
+                  fontSize: strong ? 20 : 15,
+                  color: strong ? CharmpionPalette.cherry : null))
+        ]));
 EdgeInsets pagePadding(BuildContext context, {double size = 20}) =>
     EdgeInsets.fromLTRB(
         size, size, size, size + MediaQuery.viewPaddingOf(context).bottom);

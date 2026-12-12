@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/data/cart_service.dart';
+import '../../app/theme/charmpion_theme.dart';
 import '../shop/shop_ui.dart';
 
 class CheckoutPage extends StatefulWidget {
@@ -154,6 +155,18 @@ class _CheckoutPageState extends State<CheckoutPage> {
     }
   }
 
+  num get shippingFee => num.tryParse('${summary?['shipping_fee']}') ?? 0;
+
+  /// How much more the customer needs to buy for free shipping, if it applies.
+  num? get freeShippingGap {
+    final threshold = num.tryParse('${summary?['free_shipping_from']}');
+    final subtotal = num.tryParse('${summary?['subtotal_amount']}') ?? 0;
+    if (threshold == null || shippingFee == 0 || subtotal >= threshold) {
+      return null;
+    }
+    return threshold - subtotal;
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('Thanh toán')),
@@ -235,9 +248,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                               for (final p in items)
                                 ListTile(
                                     contentPadding: EdgeInsets.zero,
+                                    leading: ProductThumb(p['image_url'],
+                                        size: 48, design: p['design'] is Map),
                                     title: Text('${p['name']}'),
-                                    subtitle: Text(money(p['price'])),
-                                    trailing: Text('× ${p['quantity']}'))
+                                    subtitle: Text(
+                                        '${money(p['price'])} × ${p['quantity']}'),
+                                    trailing: Text(
+                                        money((num.tryParse('${p['price']}') ??
+                                                0) *
+                                            ((p['quantity'] as num?) ?? 1)),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700)))
                             ])),
                         ShopCard(
                             child: Column(
@@ -313,11 +334,24 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             child: Column(children: [
                           totalRow(
                               'Tiền sản phẩm', summary?['subtotal_amount']),
-                          totalRow(
-                              'Giảm giá',
-                              -(num.tryParse(
-                                      '${summary?['discount_amount']}') ??
-                                  0)),
+                          if ((num.tryParse('${summary?['discount_amount']}') ??
+                                  0) >
+                              0)
+                            totalRow(
+                                'Giảm giá ${summary?['coupon_code'] ?? ''}'
+                                    .trim(),
+                                -(num.tryParse(
+                                        '${summary?['discount_amount']}') ??
+                                    0)),
+                          totalRow('Phí vận chuyển', summary?['shipping_fee'],
+                              text: shippingFee == 0 ? 'Miễn phí' : null),
+                          if (freeShippingGap != null)
+                            Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                    'Mua thêm ${money(freeShippingGap)} để được miễn phí vận chuyển.',
+                                    style: const TextStyle(
+                                        color: CharmpionPalette.deepSea))),
                           const Divider(),
                           totalRow('Tổng thanh toán', summary?['total_amount'],
                               strong: true)

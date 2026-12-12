@@ -4,7 +4,7 @@ const { z } = require('zod');
 const { createHash,randomUUID,randomBytes } = require('node:crypto');
 const db = require('../config/db');
 const { idSchema,route,httpError,transaction } = require('../lib/http');
-const { quoteSchema,orderSchema,quote,orderDetail } = require('../services/commerce');
+const { quoteSchema,orderSchema,quote,orderDetail,reserveStock,restoreStock } = require('../services/commerce');
 const payments = require('../services/payments');
 const { notifyOrder } = require('../services/notifications');
 router.get('/coupons', route(async (req,res) => {
@@ -28,13 +28,13 @@ router.post('/orders', route(async(req,res)=>{
     if(data.expected_total!==undefined&&data.expected_total!==summary.total_amount)throw httpError(409,'Giá hoặc voucher vừa thay đổi. Vui lòng kiểm tra lại tổng thanh toán.');
     if(data.payment_method==='vietqr'&&summary.total_amount<2000)throw httpError(400,'Thanh toán QR cần giá trị tối thiểu 2.000đ.');
     const code=`CH${Date.now().toString(36).toUpperCase()}${randomBytes(4).toString('hex').toUpperCase()}`;
-    const [order]=await connection.execute(`INSERT INTO orders(user_id,order_code,total_amount,subtotal_amount,discount_amount,coupon_code,payment_method,
-      shipping_name,shipping_phone,shipping_address,idempotency_key,request_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [req.user.id,code,summary.total_amount,summary.subtotal_amount,summary.discount_amount,summary.coupon_code,data.payment_method,data.shipping_name,data.shipping_phone,data.shipping_address,key,hash]);
+    const [order]=await connection.execute(`INSERT INTO orders(user_id,order_code,total_amount,subtotal_amount,discount_amount,shipping_fee,coupon_code,payment_method,
+      shipping_name,shipping_phone,shipping_address,idempotency_key,request_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [req.user.id,code,summary.total_amount,summary.subtotal_amount,summary.discount_amount,summary.shipping_fee,summary.coupon_code,data.payment_method,data.shipping_name,data.shipping_phone,data.shipping_address,key,hash]);
     for(const item of summary.items){
       await connection.execute('INSERT INTO order_items(order_id,product_id,product_name,quantity,unit_price,design_json) VALUES (?,?,?,?,?,?)',[order.insertId,item.id,item.name,item.quantity,item.price,item.design?JSON.stringify(item.design):null]);
-      if(item.id)await connection.execute('UPDATE products SET stock=stock-? WHERE id=?',[item.quantity,item.id]);
     }
+    await reserveStock(connection,summary.items);
     if(summary.coupon_id)await connection.execute('INSERT INTO coupon_uses(coupon_id,user_id,order_id) VALUES (?,?,?)',[summary.coupon_id,req.user.id,order.insertId]);
     await connection.execute('INSERT INTO order_status_history(order_id,status,note) VALUES (?,\'pending\',?)',[order.insertId,data.payment_method==='cod'?'Đã đặt hàng. Thanh toán khi nhận hàng.':'Đã đặt hàng. Đang chờ chuyển khoản.']);
     await notifyOrder(connection,order.insertId,{status:'pending'});
@@ -46,7 +46,9 @@ router.get('/orders',route(async(req,res)=>{
   const {page,status}=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['pending','confirmed','packing','shipping','completed','cancelled']).optional()}).parse(req.query);
   const [data]=await db.execute(`SELECT o.id,o.order_code,o.total_amount,o.status,o.payment_method,o.payment_status,o.created_at,
     (SELECT SUM(quantity) FROM order_items WHERE order_id=o.id) AS item_count,
-    (SELECT COALESCE(oi.product_name,p.name) FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_product
+    (SELECT COALESCE(oi.product_name,p.name) FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_product,
+    (SELECT p.image_url FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_image,
+    (SELECT oi.design_json IS NOT NULL FROM order_items oi WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_is_design
     FROM orders o WHERE o.user_id=? ${status?'AND o.status=?':''} ORDER BY o.id DESC LIMIT 21 OFFSET ?`,[req.user.id,...(status?[status]:[]),(page-1)*20]);
   res.json({data:data.slice(0,20),has_more:data.length>20});
 }));
@@ -68,8 +70,7 @@ router.post('/orders/:id/cancel',route(async(req,res)=>{
     const [[current]]=await connection.execute('SELECT status,payment_status FROM orders WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id]);
     if(current.status==='cancelled')return;
     if(current.status!=='pending'||current.payment_status!=='unpaid')throw httpError(409,'Đơn hàng vừa thay đổi. Hãy tải lại.');
-    const [items]=await connection.execute('SELECT product_id,quantity FROM order_items WHERE order_id=? ORDER BY product_id',[id]);
-    for(const item of items)if(item.product_id)await connection.execute('UPDATE products SET stock=stock+? WHERE id=?',[item.quantity,item.product_id]);
+    await restoreStock(connection,id);
     await connection.execute('UPDATE orders SET status=\'cancelled\' WHERE id=?',[id]);
     await connection.execute('INSERT INTO order_status_history(order_id,status,note,changed_by) VALUES (?,\'cancelled\',?,?)',[id,'Khách hàng đã hủy đơn.',req.user.id]);
   });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
+import '../../app/theme/charmpion_theme.dart';
 import '../shop/shop_ui.dart';
 
 class ForgotPasswordPage extends StatefulWidget {
@@ -100,7 +101,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child:
-                      Text(error!, style: const TextStyle(color: Colors.red))),
+                      Text(error!, style: const TextStyle(color: CharmpionPalette.cherry))),
             const SizedBox(height: 16),
             FilledButton(
                 onPressed: busy ? null : (sent ? reset : request),

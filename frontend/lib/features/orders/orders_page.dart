@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
+import '../../app/data/cart_service.dart';
 import '../../app/theme/charmpion_theme.dart';
+import '../builder/design_preview.dart';
 import '../shop/reviews.dart';
 import '../shop/shop_ui.dart';
 
@@ -111,17 +113,37 @@ class _OrdersPageState extends State<OrdersPage> {
                                                     '${order['status']}')
                                               ]),
                                               const SizedBox(height: 12),
-                                              Text(
-                                                  '${order['first_product'] ?? 'Đơn hàng'}',
-                                                  style: const TextStyle(
-                                                      fontSize: 17,
-                                                      fontWeight:
-                                                          FontWeight.w600)),
-                                              Text(
-                                                  '${order['item_count'] ?? 0} sản phẩm · ${date(order['created_at'])}',
-                                                  style: const TextStyle(
-                                                      color: CharmpionPalette
-                                                          .mutedInk)),
+                                              Row(children: [
+                                                ProductThumb(
+                                                    order['first_image'],
+                                                    size: 52,
+                                                    design: order[
+                                                                'first_is_design'] ==
+                                                            1 ||
+                                                        order['first_is_design'] ==
+                                                            true),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                    child: Column(
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        children: [
+                                                      Text(
+                                                          '${order['first_product'] ?? 'Đơn hàng'}',
+                                                          style: const TextStyle(
+                                                              fontSize: 17,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600)),
+                                                      Text(
+                                                          '${order['item_count'] ?? 0} sản phẩm · ${date(order['created_at'])}',
+                                                          style: const TextStyle(
+                                                              color:
+                                                                  CharmpionPalette
+                                                                      .mutedInk)),
+                                                    ])),
+                                              ]),
                                               const SizedBox(height: 12),
                                               Row(children: [
                                                 Expanded(
@@ -236,6 +258,108 @@ class _OrderDetailPageState extends State<OrderDetailPage>
     }
   }
 
+  /// Puts this order's items back in the cart with today's prices and stock.
+  /// Products no longer sold or out of stock are left out and listed.
+  Future<void> buyAgain(List items) async {
+    if (busy) return;
+    setState(() => busy = true);
+    final cart = Get.find<CartService>();
+    final skipped = <String>[], reduced = <String>[], full = <String>[];
+    var added = 0;
+    try {
+      for (final item in items.cast<Map>()) {
+        final name = '${item['name']}';
+        final quantity = (item['quantity'] as num?)?.toInt() ?? 1;
+        final design = item['design'];
+        if (design is Map) {
+          // Orders placed before charms were managed by admins list positions.
+          final legacy = design['charm_ids'] is! List;
+          final ids = [
+            for (final id
+                in (legacy ? design['pieces'] : design['charm_ids']) as List? ??
+                    [])
+              (id as num).toInt()
+          ];
+          final baseId = (design['base_id'] as num?)?.toInt();
+          final key = CartService.designKey('${design['kind']}', ids,
+              legacy: legacy, baseId: baseId);
+          int inCart() =>
+              (cart.items.firstWhereOrNull(
+                      (line) => line['id'] == key)?['quantity'] as num?)
+                  ?.toInt() ??
+              0;
+          final before = inCart();
+          for (var i = 0; i < quantity; i++) {
+            cart.addDesign(
+                kind: '${design['kind']}',
+                name: name,
+                charmIds: ids,
+                legacy: legacy,
+                baseId: baseId,
+                imageUrl: item['image_url'] as String?,
+                charms: [
+                  for (final charm in design['charms'] as List? ?? []) '$charm'
+                ],
+                price: (num.tryParse('${item['unit_price']}') ?? 0).toInt());
+          }
+          // The cart holds at most 20 of one design.
+          final gained = inCart() - before;
+          if (gained <= 0) {
+            full.add(name);
+          } else {
+            if (gained < quantity) reduced.add(name);
+            added++;
+          }
+          continue;
+        }
+        if (item['product_id'] == null) {
+          skipped.add(name);
+          continue;
+        }
+        try {
+          final product = await api.product(int.parse('${item['product_id']}'));
+          final inCart = cart.items
+              .where((line) => '${line['id']}' == '${product['id']}')
+              .fold<int>(
+                  0,
+                  (sum, line) =>
+                      sum + ((line['quantity'] as num?)?.toInt() ?? 0));
+          final stock = (product['stock'] as num?)?.toInt() ?? 0;
+          final wanted = [quantity, stock - inCart, 99 - inCart]
+              .reduce((a, b) => a < b ? a : b);
+          if (wanted <= 0) {
+            skipped.add(name);
+            continue;
+          }
+          cart.add(product, quantity: wanted);
+          if (wanted < quantity) reduced.add(name);
+          added++;
+        } catch (_) {
+          skipped.add(name);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    final notes = [
+      if (skipped.isNotEmpty)
+        'Không còn bán hoặc đã hết: ${skipped.join(', ')}.',
+      if (reduced.isNotEmpty) 'Chỉ còn đủ một phần: ${reduced.join(', ')}.',
+      if (full.isNotEmpty) 'Giỏ đã đủ số lượng tối đa: ${full.join(', ')}.',
+    ];
+    if (added == 0) {
+      showError(Exception(notes.isEmpty
+          ? 'Không thêm được sản phẩm nào vào giỏ.'
+          : notes.join('\n')));
+      return;
+    }
+    Get.toNamed('/cart');
+    if (notes.isNotEmpty) {
+      Get.snackbar('Đã thêm vào giỏ hàng', notes.join('\n'),
+          snackPosition: SnackPosition.BOTTOM);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = order;
@@ -343,9 +467,11 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                           ])),
                       ShopCard(
                           child: Column(children: [
-                        for (final item in data['items'] as List)
+                        for (final item in data['items'] as List) ...[
                           ListTile(
                               contentPadding: EdgeInsets.zero,
+                              leading: ProductThumb(item['image_url'],
+                                  size: 48, design: item['design'] is Map),
                               onTap: item['product_id'] == null
                                   ? null
                                   : () => Get.toNamed(
@@ -375,6 +501,8 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                                       (num.tryParse('${item['unit_price']}') ??
                                               0) *
                                           (item['quantity'] as num)))),
+                          OrderDesignPicture(item['design'], height: 170),
+                        ],
                         const Divider(),
                         totalRow('Tiền sản phẩm', data['subtotal_amount']),
                         if (data['coupon_code'] != null)
@@ -382,12 +510,24 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                               'Voucher ${data['coupon_code']}',
                               -(num.tryParse('${data['discount_amount']}') ??
                                   0)),
+                        if ((num.tryParse('${data['shipping_fee']}') ?? 0) > 0)
+                          totalRow('Phí vận chuyển', data['shipping_fee']),
                         totalRow('Tổng thanh toán', data['total_amount'],
                             strong: true)
                       ])),
+                      if (['completed', 'cancelled'].contains(data['status']))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: FilledButton.tonalIcon(
+                              onPressed: busy
+                                  ? null
+                                  : () => buyAgain(data['items'] as List),
+                              icon: const Icon(Icons.replay),
+                              label: const Text('Mua lại')),
+                        ),
                       if (error != null)
                         Text(message(error),
-                            style: const TextStyle(color: Colors.red)),
+                            style: const TextStyle(color: CharmpionPalette.cherry)),
                       if (data['can_confirm_received'] == true)
                         FilledButton(
                             onPressed: busy

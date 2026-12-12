@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import '../../app/theme/charmpion_theme.dart';
+import 'kind_icon.dart';
 import 'charm_builder_page.dart';
 
 class SavedDesignsPage extends StatefulWidget {
@@ -59,7 +60,9 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
                   final kind = designKinds.firstWhere(
                       (item) => item.id == design['kind'],
                       orElse: () => designKinds.first);
-                  final count = (design['pieces'] as List? ?? []).length;
+                  final count =
+                      ((design['charm_ids'] ?? design['pieces']) as List? ?? [])
+                          .length;
                   return Material(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
@@ -69,8 +72,12 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
                       leading: CircleAvatar(
                           backgroundColor:
                               CharmpionPalette.blush.withValues(alpha: .32),
-                          child: Icon(kind.icon, color: CharmpionPalette.sea)),
-                      title: Text('${kind.title} · $count charm',
+                          child: KindIcon(kind.id,
+                              color: CharmpionPalette.deepSea, size: 22)),
+                      title: Text(
+                          design['base'] == null
+                              ? '${kind.title} · $count charm'
+                              : '${kind.title} · ${design['base']} · $count charm',
                           style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               color: CharmpionPalette.ink)),
@@ -83,7 +90,12 @@ class _SavedDesignsPageState extends State<SavedDesignsPage> {
                           if (value == 'open') {
                             Get.to(() => const CharmBuilderPage(), arguments: {
                               'kind': design['kind'],
-                              'pieces': design['pieces']
+                              if (design['base_id'] != null)
+                                'base_id': design['base_id'],
+                              if (design['charm_ids'] != null)
+                                'charm_ids': design['charm_ids']
+                              else
+                                'pieces': design['pieces']
                             });
                           }
                           if (value == 'delete') remove(index);

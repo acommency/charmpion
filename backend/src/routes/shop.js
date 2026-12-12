@@ -1,6 +1,6 @@
 const { z } = require('zod');
 const db = require('../config/db');
-const { idSchema, route, httpError, transaction } = require('../lib/http');
+const { idSchema, route, httpError, transaction, contains } = require('../lib/http');
 
 const publicRouter = require('express').Router();
 const memberRouter = require('express').Router();
@@ -33,7 +33,7 @@ const listSchema = z.object({
 publicRouter.get('/products', route(async (req, res) => {
   const query = listSchema.parse(req.query);
   const where = ['p.is_active=1'], params = [];
-  if (query.search) { where.push('(p.name LIKE ? OR p.description LIKE ?)'); params.push(`%${query.search}%`, `%${query.search}%`); }
+  if (query.search) { where.push('(p.name LIKE ? OR p.description LIKE ?)'); params.push(contains(query.search), contains(query.search)); }
   if (query.category) { where.push('c.slug=?'); params.push(query.category); }
   if (query.min_price !== undefined) { where.push('p.price>=?'); params.push(query.min_price); }
   if (query.max_price !== undefined) { where.push('p.price<=?'); params.push(query.max_price); }
@@ -159,9 +159,9 @@ memberRouter.post('/notifications/read', route(async (req, res) => {
   res.json({ success: true });
 }));
 
-publicRouter.get('/studio/catalog', (_req, res) => {
-  const studio = require('../services/studio');
-  res.json({ kinds: studio.kinds, charms: studio.charms, max_pieces: studio.MAX_PIECES });
-});
+// Design kinds and the charms on sale, in the order the admin chose.
+publicRouter.get('/studio/catalog', route(async (_req, res) => {
+  res.json(await require('../services/studio').catalog());
+}));
 
 module.exports = { publicShopRouter: publicRouter, memberShopRouter: memberRouter };

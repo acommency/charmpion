@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:iconsax/iconsax.dart';
+import '../../app/data/api_service.dart' show mediaUrl;
 import '../../app/data/cart_service.dart';
 import '../../app/data/wishlist_service.dart';
 import '../../app/theme/charmpion_theme.dart';
@@ -33,7 +34,7 @@ class WishlistButton extends StatelessWidget {
     return Obx(() {
       final saved = wishlist.contains(productId);
       final icon = Icon(saved ? Iconsax.heart5 : Iconsax.heart,
-          color: saved ? CharmpionPalette.cherry : CharmpionPalette.ink,
+          color: saved ? CharmpionPalette.lips : CharmpionPalette.ink,
           size: size);
       return IconButton(
         tooltip: saved ? 'Bỏ yêu thích' : 'Yêu thích',
@@ -71,7 +72,7 @@ class RatingLine extends StatelessWidget {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (count > 0)
         Icon(Icons.star_rounded,
-            size: compact ? 14 : 18, color: const Color(0xFFF5A623)),
+            size: compact ? 14 : 18, color: CharmpionPalette.gold),
       if (count > 0) const SizedBox(width: 2),
       Flexible(
           child: Text(parts.join(' · '),
@@ -111,14 +112,13 @@ class ProductCard extends StatelessWidget {
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(18)),
                 child: CachedNetworkImage(
-                    imageUrl: '${product['image_url'] ?? ''}',
+                    imageUrl: mediaUrl(product['image_url']),
                     fit: BoxFit.cover,
                     errorWidget: (context, url, error) => Container(
                         color: CharmpionPalette.heaven,
                         child: const Icon(Iconsax.heart,
                             color: CharmpionPalette.sea)))),
-            Positioned(
-                top: 4, right: 4, child: WishlistButton(product['id'])),
+            Positioned(top: 4, right: 4, child: WishlistButton(product['id'])),
             if (outOfStock)
               Positioned(
                   left: 8,
@@ -137,35 +137,45 @@ class ProductCard extends StatelessWidget {
           ])),
           Padding(
               padding: const EdgeInsets.fromLTRB(11, 9, 4, 6),
-              child:
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (product['category'] case final String category)
-                  Text(category,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11, color: CharmpionPalette.mutedInk)),
-                Text('${product['name']}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: CharmpionPalette.ink)),
-                RatingLine(product),
-                Row(children: [
-                  Expanded(
-                      child: Text(money(product['price']),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (product['category'] case final String category)
+                      Text(category,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              color: CharmpionPalette.cherry,
-                              fontWeight: FontWeight.w800))),
-                  IconButton(
-                      tooltip: 'Thêm vào giỏ',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: outOfStock ? null : () => addToCart(product),
-                      icon: const Icon(Iconsax.add_circle5,
-                          color: CharmpionPalette.deepSea, size: 23)),
-                ]),
-              ])),
+                              fontSize: 11, color: CharmpionPalette.mutedInk)),
+                    // Two lines, always the same height, so long names such as
+                    // "Dây đeo handmade charm xanh lá mix trắng" stay
+                    // distinguishable and cards line up.
+                    SizedBox(
+                      height: 34,
+                      child: Text('${product['name']}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13.5,
+                              height: 1.25,
+                              fontWeight: FontWeight.w700,
+                              color: CharmpionPalette.ink)),
+                    ),
+                    RatingLine(product),
+                    Row(children: [
+                      Expanded(
+                          child: Text(money(product['price']),
+                              style: const TextStyle(
+                                  color: CharmpionPalette.cherry,
+                                  fontWeight: FontWeight.w800))),
+                      IconButton(
+                          tooltip: 'Thêm vào giỏ',
+                          visualDensity: VisualDensity.compact,
+                          onPressed:
+                              outOfStock ? null : () => addToCart(product),
+                          icon: const Icon(Iconsax.add_circle5,
+                              color: CharmpionPalette.deepSea, size: 23)),
+                    ]),
+                  ])),
         ]),
       ),
     );

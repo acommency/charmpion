@@ -13,7 +13,9 @@ class _AddressesPageState extends State<AddressesPage> {
   final api = Get.find<ApiService>();
   late Future<List<Map<String, dynamic>>> future = api.addresses();
   Future<void> load() async {
-    setState(() => future = api.addresses());
+    setState(() {
+      future = api.addresses();
+    });
     await future;
   }
 

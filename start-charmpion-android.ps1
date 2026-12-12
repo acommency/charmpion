@@ -23,10 +23,15 @@ if (-not $AvdName) {
 
 if ($Rebuild -or -not (Test-Path -LiteralPath $apk)) {
     Push-Location (Join-Path $projectRoot 'frontend')
+    # Build warnings go to stderr; when output is redirected, PowerShell would
+    # otherwise stop on them. The exit code decides whether the build failed.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     try {
         & (Join-Path $projectRoot '.local\flutter\bin\flutter.bat') build apk --debug --dart-define=API_URL=http://10.0.2.2:3000/api/v1
         if ($LASTEXITCODE -ne 0) { throw 'Android build failed.' }
     } finally {
+        $ErrorActionPreference = $previousPreference
         Pop-Location
     }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../app/brand.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
 import '../shop/shop_ui.dart';
@@ -16,6 +17,7 @@ class _LoginPageState extends State<LoginPage> {
   final name = TextEditingController();
   final register = false.obs;
   final busy = false.obs;
+  final hidePassword = true.obs;
   final api = Get.find<ApiService>();
   @override
   void dispose() {
@@ -67,7 +69,8 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(),
       body: Obx(() => ListView(padding: const EdgeInsets.all(26), children: [
-            const SizedBox(height: 20),
+            const Center(child: CharmpionLogo(height: 128)),
+            const SizedBox(height: 24),
             const Text('Một chút xinh xắn\ncho mỗi ngày.',
                 style: TextStyle(
                     fontSize: 32, fontWeight: FontWeight.w800, height: 1.13)),
@@ -78,9 +81,29 @@ class _LoginPageState extends State<LoginPage> {
                     : 'Đăng nhập để giữ lại những điều bạn yêu',
                 style: const TextStyle(color: CharmpionPalette.mutedInk)),
             const SizedBox(height: 32),
-            if (register.value) _field(name, 'Tên của bạn'),
-            _field(email, 'Email'),
-            _field(password, 'Mật khẩu', obscure: true),
+            AutofillGroup(
+                child: Column(children: [
+              if (register.value)
+                _field(name, 'Tên của bạn',
+                    icon: Icons.person_outline,
+                    autofill: const [AutofillHints.name]),
+              _field(email, 'Email',
+                  icon: Icons.mail_outline,
+                  keyboard: TextInputType.emailAddress,
+                  autofill: const [AutofillHints.email]),
+              _field(password, 'Mật khẩu',
+                  icon: Icons.lock_outline,
+                  password: true,
+                  last: true,
+                  autofill: [
+                    register.value
+                        ? AutofillHints.newPassword
+                        : AutofillHints.password
+                  ]),
+            ])),
+            if (register.value)
+              const Text('Mật khẩu cần ít nhất 8 ký tự.',
+                  style: TextStyle(color: CharmpionPalette.mutedInk)),
             const SizedBox(height: 18),
             SizedBox(
                 height: 52,
@@ -110,18 +133,43 @@ class _LoginPageState extends State<LoginPage> {
                 icon: const Icon(Icons.account_circle_outlined),
                 label: const Text('Tiếp tục với Google')),
           ])));
-  Widget _field(TextEditingController c, String hint, {bool obscure = false}) =>
-      Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: TextField(
-              controller: c,
-              obscureText: obscure,
-              decoration: InputDecoration(
-                  hintText: hint,
-                  filled: true,
-                  fillColor: CharmpionPalette.clean,
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none),
-                  contentPadding: const EdgeInsets.all(16))));
+  Widget _field(TextEditingController c, String label,
+      {required IconData icon,
+      bool password = false,
+      TextInputType? keyboard,
+      Iterable<String>? autofill,
+      bool last = false}) {
+    final border = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: CharmpionPalette.line));
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: TextField(
+            controller: c,
+            obscureText: password && hidePassword.value,
+            keyboardType: keyboard,
+            autofillHints: autofill,
+            autocorrect: false,
+            enableSuggestions: !password,
+            textInputAction: last ? TextInputAction.done : TextInputAction.next,
+            onSubmitted: last ? (_) => busy.value ? null : submit() : null,
+            decoration: InputDecoration(
+                labelText: label,
+                prefixIcon: Icon(icon, color: CharmpionPalette.deepSea),
+                suffixIcon: password
+                    ? IconButton(
+                        tooltip: hidePassword.value
+                            ? 'Hiện mật khẩu'
+                            : 'Ẩn mật khẩu',
+                        onPressed: hidePassword.toggle,
+                        icon: Icon(hidePassword.value
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined))
+                    : null,
+                filled: true,
+                fillColor: Colors.white,
+                border: border,
+                enabledBorder: border,
+                contentPadding: const EdgeInsets.all(16))));
+  }
 }

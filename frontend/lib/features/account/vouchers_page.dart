@@ -15,7 +15,9 @@ class _VouchersPageState extends State<VouchersPage> {
   final api = Get.find<ApiService>();
   late Future<List<Map<String, dynamic>>> future = api.coupons();
   Future<void> load() async {
-    setState(() => future = api.coupons());
+    setState(() {
+      future = api.coupons();
+    });
     await future;
   }
 

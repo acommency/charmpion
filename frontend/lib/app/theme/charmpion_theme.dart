@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
 
+/// The Charmpion palette: SEA, HEAVEN, CLEAN, BLUSH and LIPS, plus darker
+/// shades of them for text and buttons that need stronger contrast.
 abstract final class CharmpionPalette {
   static const sea = Color(0xFF4295CB);
   static const heaven = Color(0xFF97BBDF);
   static const clean = Color(0xFFFEF6F3);
   static const blush = Color(0xFFFFA9B5);
   static const lips = Color(0xFFDF5E67);
+
+  /// Darker SEA for buttons and headings; white text on it passes contrast.
+  static const deepSea = Color(0xFF205B81);
+
+  /// Darker LIPS for prices and small red text on light backgrounds.
+  static const cherry = Color(0xFFAA394D);
   static const ink = Color(0xFF263A4A);
   static const mutedInk = Color(0xFF526C80);
-  static const deepSea = Color(0xFF205B81);
-  static const cherry = Color(0xFFAA394D);
+  static const gold = Color(0xFFF5A623);
+  static const line = Color(0xFFD4E3F0);
+  static const haze = Color(0xFFE4EFF8);
 
   static const morning = LinearGradient(
     begin: Alignment.topLeft,
@@ -30,6 +39,6 @@ abstract final class CharmpionPalette {
   static const mist = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Colors.white, Color(0xFFE4EFF8)],
+    colors: [Colors.white, haze],
   );
 }

@@ -22,7 +22,9 @@ class _WishlistPageState extends State<WishlistPage> {
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return Notice(message(snapshot.error),
-                  retry: () => setState(() => future = wishlist.refresh()));
+                  retry: () => setState(() {
+                        future = wishlist.refresh();
+                      }));
             }
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -43,7 +45,7 @@ class _WishlistPageState extends State<WishlistPage> {
                       crossAxisCount: 2,
                       mainAxisSpacing: 14,
                       crossAxisSpacing: 12,
-                      childAspectRatio: .64),
+                      childAspectRatio: .6),
                   itemBuilder: (context, index) => ProductCard(items[index]));
             });
           }));
