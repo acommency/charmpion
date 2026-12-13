@@ -94,8 +94,8 @@ class CartService extends GetxService {
         items.indexWhere((item) => '${item['id']}' == '${product['id']}');
     final next = quantity +
         (index < 0 ? 0 : (items[index]['quantity'] as num?)?.toInt() ?? 1);
-    final stock = (product['stock'] as num?)?.toInt() ?? 0;
-    if (next > stock || next > 99) {
+    final stock = (product['stock'] as num?)?.toInt();
+    if ((stock != null && next > stock) || next > 99) {
       throw Exception('Sản phẩm không đủ hàng cho số lượng này.');
     }
     final entry = {

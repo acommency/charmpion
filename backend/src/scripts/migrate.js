@@ -176,6 +176,11 @@ async function charmGroups(_connection, { column }) {
   await column('charms', 'group_name', 'VARCHAR(40) NULL');
 }
 
+// NULL is available stock without a counted quantity; zero is sold out.
+async function productAvailability(connection) {
+  await connection.query('ALTER TABLE products MODIFY stock INT NULL DEFAULT 0');
+}
+
 const steps = [
   ['002_customer_commerce', customerCommerce],
   ['003_shop_features', shopFeatures],
@@ -186,6 +191,7 @@ const steps = [
   ['008_studio_bases', studioBases],
   ['009_studio_layouts', studioLayouts],
   ['010_charm_groups', charmGroups],
+  ['011_product_availability', productAvailability],
 ];
 
 if (require.main === module) {

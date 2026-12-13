@@ -9,6 +9,7 @@
     "start": "node src/server.js",
     "test": "jest --runInBand",
     "db:migrate": "node src/scripts/migrate.js",
+    "catalog:import": "node src/scripts/import-charmpion-catalog.js",
     "payos:webhook": "node src/scripts/register-payos-webhook.js",
     "start:webhook-gateway": "node src/webhook-gateway.js"
   },

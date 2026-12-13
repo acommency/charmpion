@@ -72,6 +72,19 @@ Thêm vào `backend/.env`: `SMTP_HOST`, `SMTP_PORT` (587 hoặc 465), `SMTP_USER
 - Tạo upload keystore và file `frontend/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; file này không được commit). Thiếu file thì bản release vẫn ký bằng key debug và không đưa lên Google Play được.
 - Đổi applicationId khi build: `flutter build appbundle -PcharmpionApplicationId=vn.tencuahang.charmpion ...`. Đăng nhập Google cần tạo thêm Android OAuth client cho applicationId mới và SHA-1 của keystore.
 
+### Danh mục sản phẩm từ Charmpion.pdf
+
+Bộ dữ liệu tại `backend/catalog/charmpion/` gồm 10 mẫu, tên/mô tả/giá theo PDF và đủ 23 ảnh. Ảnh đã chuyển sang WebP, tổng khoảng 1 MB. Các mẫu này hiện **Còn hàng**, không tự đặt số lượng tồn kho; quản trị viên có thể điền số lượng thực tế sau, hoặc để trống ô tồn kho để tiếp tục chỉ báo còn hàng. Tồn kho bằng 0 vẫn là hết hàng.
+
+Để nhập lại bộ này, sao lưu database rồi chạy trong thư mục `backend`:
+
+```powershell
+npm run db:migrate
+npm run catalog:import -- --replace
+```
+
+Lệnh thay toàn bộ danh mục đang bán bằng bộ PDF và sao chép ảnh vào thư mục uploads. Các mẫu cũ được ẩn để giữ lịch sử đơn hàng; đơn hàng và tài khoản được giữ nguyên. Nhập lại cùng bộ không tạo trùng sản phẩm hoặc ảnh. `catalog.json` ghi số trang của từng ảnh và SHA-256 của PDF nguồn để đối chiếu.
+
 ### Bật thanh toán thật bằng payOS
 
 Tạo tài khoản và kênh thanh toán, liên kết ngân hàng trên [payOS](https://my.payos.vn). Điền vào `backend/.env` trên máy chủ; giữ các khóa ở backend:

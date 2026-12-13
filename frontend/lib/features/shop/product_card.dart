@@ -91,7 +91,8 @@ class ProductCard extends StatelessWidget {
   final double? width;
   @override
   Widget build(BuildContext context) {
-    final outOfStock = ((product['stock'] as num?) ?? 0) <= 0;
+    final stock = product['stock'] as num?;
+    final outOfStock = stock != null && stock <= 0;
     return GestureDetector(
       onTap: () => Get.toNamed('/products/${product['id']}'),
       child: Container(
@@ -161,6 +162,10 @@ class ProductCard extends StatelessWidget {
                               color: CharmpionPalette.ink)),
                     ),
                     RatingLine(product),
+                    if (stock == null)
+                      const Text('Còn hàng',
+                          style: TextStyle(
+                              fontSize: 11, color: CharmpionPalette.mutedInk)),
                     Row(children: [
                       Expanded(
                           child: Text(money(product['price']),

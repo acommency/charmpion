@@ -150,6 +150,8 @@ class _ProductPageState extends State<ProductPage> {
       future: future,
       builder: (context, snapshot) {
         final product = snapshot.data;
+        final stock = product?['stock'] as num?;
+        final available = product != null && (stock == null || stock > 0);
         return Scaffold(
             appBar: AppBar(title: const Text('Chi tiết sản phẩm'), actions: [
               WishlistButton(id, filled: false, size: 22),
@@ -183,9 +185,11 @@ class _ProductPageState extends State<ProductPage> {
                         const SizedBox(height: 6),
                         RatingLine(product, compact: false),
                         const SizedBox(height: 8),
-                        Text((product['stock'] as num) > 0
-                            ? 'Còn ${product['stock']} sản phẩm'
-                            : 'Tạm hết hàng'),
+                        Text(stock == null
+                            ? 'Còn hàng'
+                            : stock > 0
+                                ? 'Còn $stock sản phẩm'
+                                : 'Tạm hết hàng'),
                         const SizedBox(height: 24),
                         ShopCard(
                             child: Column(
@@ -216,7 +220,7 @@ class _ProductPageState extends State<ProductPage> {
                               icon: const Icon(Icons.remove_circle_outline)),
                           Text('$quantity'),
                           IconButton(
-                              onPressed: quantity < (product['stock'] as num) &&
+                              onPressed: (stock == null || quantity < stock) &&
                                       quantity < 99
                                   ? () => setState(() => quantity++)
                                   : null,
@@ -235,14 +239,13 @@ class _ProductPageState extends State<ProductPage> {
                         child: Row(children: [
                           Expanded(
                               child: OutlinedButton(
-                                  onPressed: (product['stock'] as num) > 0
-                                      ? () => add(product)
-                                      : null,
+                                  onPressed:
+                                      available ? () => add(product) : null,
                                   child: const Text('Thêm vào giỏ'))),
                           const SizedBox(width: 12),
                           Expanded(
                               child: FilledButton(
-                                  onPressed: (product['stock'] as num) > 0
+                                  onPressed: available
                                       ? () => add(product, buy: true)
                                       : null,
                                   child: const Text('Mua ngay')))
@@ -268,8 +271,7 @@ class _GalleryState extends State<_Gallery> {
     const fallback = ColoredBox(
         color: CharmpionPalette.haze,
         child: Center(
-            child:
-                Icon(Iconsax.heart, size: 64, color: CharmpionPalette.sea)));
+            child: Icon(Iconsax.heart, size: 64, color: CharmpionPalette.sea)));
     final images = widget.images;
     // Shop photos are usually portrait (handmade pieces shot top to bottom),
     // so the gallery is taller than it is wide, within reason on big screens.

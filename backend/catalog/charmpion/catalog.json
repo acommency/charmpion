@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "source": {
+    "file": "Charmpion.pdf",
+    "sha256": "1ff7e2315104fe9f0d8973718e7831cc2aeb23519dcb5190d031a930cd83efe2",
+    "pages": 23
+  },
+  "stock_policy": "available_without_count",
+  "products": [
+    {
+      "number": 1,
+      "name": "Vòng tay handmade charm xanh dương mix trắng",
+      "slug": "vong-tay-handmade-charm-xanh-duong-mix-trang",
+      "description": "Mang nét đẹp trong trẻo, mát lành lên cổ tay với thiết kế vòng tay thủ công từ nhà Charmpion. Sự kết hợp hài hòa giữa sắc xanh dương dịu mắt cùng điểm nhấn trắng ánh nhũ tạo nên tổng thể vừa nhẹ nhàng, nữ tính lại vừa trẻ trung, cuốn hút.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Vòng tay",
+        "slug": "vong-tay"
+      },
+      "images": [
+        "c26247f61fcc78953d6e35ff22a09535.webp",
+        "ae9146a643c0b6c914e417918992fa42.webp",
+        "76e13db6bd3e07170c990a57c3021a02.webp"
+      ],
+      "source_pages": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "number": 2,
+      "name": "Vòng tay handmade charm xanh lá tự nhiên mix trắng",
+      "slug": "vong-tay-handmade-charm-xanh-la-tu-nhien-mix-trang",
+      "description": "Mang hơi thở tươi mát, dịu dàng của thiên nhiên lên cổ tay với thiết kế vòng tay thủ công từ nhà Charmpion. Sự hòa quyện tinh tế giữa sắc xanh lá trong trẻo cùng các điểm nhấn trắng ánh nhũ tạo nên tổng thể vừa nhẹ nhàng, thơ mộng lại vừa trẻ trung, cuốn hút.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Vòng tay",
+        "slug": "vong-tay"
+      },
+      "images": [
+        "31edde3ceec9d775eeb9d2c2b8f9cbf7.webp",
+        "27c3cb45eb6b589af59855cf8897998a.webp",
+        "9ef88b7c52169193803ecace1518b023.webp",
+        "08853b156fd536b6f0d5fb951c73a754.webp"
+      ],
+      "source_pages": [
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "number": 3,
+      "name": "Vòng tay handmade charm hồng mix trắng",
+      "slug": "vong-tay-handmade-charm-hong-mix-trang",
+      "description": "Thêm chút ngọt ngào, nữ tính và đầy mộng mơ lên cổ tay với thiết kế vòng tay thủ công từ nhà Charmpion. Sự kết hợp hài hòa giữa sắc hồng pastel dịu nhẹ cùng những hạt charm trắng ánh nhũ tạo nên điểm nhấn vừa trong trẻo, đáng yêu lại vừa thanh lịch, tinh tế.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Vòng tay",
+        "slug": "vong-tay"
+      },
+      "images": [
+        "b2400201f9939b2e527cf1d638d7b1bd.webp",
+        "6ed82108c2a2bf0ae08c2fafc7a78656.webp"
+      ],
+      "source_pages": [
+        8,
+        9
+      ]
+    },
+    {
+      "number": 4,
+      "name": "Vòng tay handmade charm đỏ mix trắng",
+      "slug": "vong-tay-handmade-charm-do-mix-trang",
+      "description": "Tạo điểm nhấn nổi bật, rực rỡ và đầy cuốn hút trên cổ tay với thiết kế vòng tay thủ công từ nhà Charmpion. Sự kết hợp ấn tượng giữa sắc đỏ trầm ấm, quyến rũ cùng những hạt charm trắng ánh nhũ tinh khôi mang đến vẻ ngoài vừa cá tính, sắc sảo lại vừa thanh lịch, duyên dáng.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Vòng tay",
+        "slug": "vong-tay"
+      },
+      "images": [
+        "d43839c289013ed56ef6ce7f0b50cb09.webp",
+        "e7a9cf763d24707abde231e945b39fc2.webp"
+      ],
+      "source_pages": [
+        10,
+        11
+      ]
+    },
+    {
+      "number": 5,
+      "name": "Vòng tay handmade dây rút Little Fish charm cá xanh",
+      "slug": "vong-tay-handmade-day-rut-little-fish-charm-ca-xanh",
+      "description": "Mang nét đáng yêu, tinh nghịch và tươi mát lên cổ tay với thiết kế thủ công Little Fish từ nhà Charmpion. Điểm nhấn là chú cá nhỏ màu xanh pastel cực xinh ở trung tâm, kết hợp cùng các hạt charm đa sắc tạo nên tổng thể vừa trẻ trung, ngọt ngào lại vô cùng nổi bật.",
+      "price": 23000,
+      "stock": null,
+      "category": {
+        "name": "Vòng tay",
+        "slug": "vong-tay"
+      },
+      "images": [
+        "6b531ea9395713a4eb60bbd4acfc2488.webp"
+      ],
+      "source_pages": [
+        12
+      ]
+    },
+    {
+      "number": 6,
+      "name": "Dây đeo handmade charm hồng mix trắng pha lê",
+      "slug": "day-deo-handmade-charm-hong-mix-trang-pha-le",
+      "description": "sang chảnh cho dế yêu hay chiếc túi xách của bạn với thiết kế dây đeo thủ công từ nhà Charmpion. Sự đan xen tinh tế giữa những bông hoa chuông hồng/tím pastel trong veo cùng các hạt charm trắng ánh nhũ tạo nên tổng thể vừa nữ tính, điệu đà lại vừa lấp lánh cuốn hút.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Dây đeo handmade",
+        "slug": "day-deo-handmade"
+      },
+      "images": [
+        "b2a20418985443f9d3d7728cb35ad125.webp",
+        "b2a180fc5c3067b2f4974523a8097422.webp"
+      ],
+      "source_pages": [
+        13,
+        14
+      ]
+    },
+    {
+      "number": 7,
+      "name": "Dây đeo handmade charm xanh dương mix trắng",
+      "slug": "day-deo-handmade-charm-xanh-duong-mix-trang",
+      "description": "trời và biển cả lên dế yêu hay chiếc túi xách của bạn với thiết kế dây đeo thủ công từ nhà Charmpion. Sự kết hợp hài hòa giữa sắc xanh dương dịu mắt cùng những hạt charm trắng ánh nhũ tinh khôi tạo nên điểm nhấn vừa nhẹ nhàng, thanh lịch lại vừa lấp lánh cuốn hút.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Dây đeo handmade",
+        "slug": "day-deo-handmade"
+      },
+      "images": [
+        "c2883abcff92b904ae886066bc2ccfbe.webp",
+        "a59dbec998d77b9c29e88ab02aec4857.webp"
+      ],
+      "source_pages": [
+        15,
+        16
+      ]
+    },
+    {
+      "number": 8,
+      "name": "Dây đeo handmade charm xanh lá mix trắng",
+      "slug": "day-deo-handmade-charm-xanh-la-mix-trang",
+      "description": "nhiên lên dế yêu hay chiếc túi xách của bạn với thiết kế dây đeo thủ công từ nhà Charmpion. Sự đan xen tinh tế giữa sắc xanh lá trong veo cùng những hạt charm trắng ánh nhũ tinh khôi tạo nên tổng thể vừa nhẹ nhàng, thơ mộng lại vừa lấp lánh cuốn hút.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Dây đeo handmade",
+        "slug": "day-deo-handmade"
+      },
+      "images": [
+        "ac7c5e12e834cf7b5f6ddeae532ff300.webp",
+        "30c4638562de6c149c91248560cbb36c.webp"
+      ],
+      "source_pages": [
+        17,
+        18
+      ]
+    },
+    {
+      "number": 9,
+      "name": "Dây đeo handmade charm đỏ mix trắng",
+      "slug": "day-deo-handmade-charm-do-mix-trang",
+      "description": "Tạo điểm nhấn nổi bật, sang xịn và đầy cuốn hút cho dế yêu hay chiếc túi xách của bạn với thiết kế dây đeo thủ công từ nhà Charmpion. Sự kết hợp hài hòa giữa sắc đỏ quyến rũ cùng những hạt charm trắng ánh nhũ tinh khôi mang đến vẻ ngoài vừa rực rỡ, cá tính lại vừa thanh lịch, duyên dáng.",
+      "price": 25000,
+      "stock": null,
+      "category": {
+        "name": "Dây đeo handmade",
+        "slug": "day-deo-handmade"
+      },
+      "images": [
+        "18db3d9a1570d2f6f937c40ac90539f4.webp",
+        "e99fb3f855c9eab9efe503d7c52b6d28.webp"
+      ],
+      "source_pages": [
+        19,
+        20
+      ]
+    },
+    {
+      "number": 10,
+      "name": "Kẹp tóc handmade charm Kẹp táo caro hồng",
+      "slug": "kep-toc-handmade-charm-kep-tao-caro-hong",
+      "description": "Biến hóa mái tóc thêm phần ngọt ngào, tươi tắn và đậm chất Hàn Quốc với bộ sưu tập kẹp tóc thủ công siêu xinh từ nhà Charmpion. Sự kết hợp độc đáo giữa họa tiết caro trẻ trung cùng các chi tiết charm cúc áo, hoa, nơ, ngôi sao tạo nên tổng thể vừa đáng yêu, nổi bật lại cực kỳ cuốn hút.",
+      "price": 15000,
+      "stock": null,
+      "category": {
+        "name": "Kẹp tóc",
+        "slug": "kep-toc"
+      },
+      "images": [
+        "c3e37a782e0714e68cdef9f89b2e85df.webp",
+        "d64d8ca9791cb040a5c035b4ce6ad367.webp",
+        "cccf973dbb787ad2fe8867ea42165214.webp"
+      ],
+      "source_pages": [
+        21,
+        22,
+        23
+      ]
+    }
+  ]
+}

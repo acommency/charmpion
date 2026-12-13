@@ -19,7 +19,7 @@ const productSchema = z.object({
   name: z.string().trim().min(2).max(180),
   description: z.string().trim().max(5000).default(''),
   price: z.number().int().min(1).max(999999999999),
-  stock: z.number().int().min(0).max(2147483647),
+  stock: z.number().int().min(0).max(2147483647).nullable(),
   category_id: z.number().int().positive().nullable().default(null),
   image_url: z.union([z.literal(''), imageUrl]).nullable().default(null),
   // Extra photos shown after the main image; saving replaces the whole list.

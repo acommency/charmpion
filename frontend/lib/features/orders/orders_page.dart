@@ -324,7 +324,7 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                   0,
                   (sum, line) =>
                       sum + ((line['quantity'] as num?)?.toInt() ?? 0));
-          final stock = (product['stock'] as num?)?.toInt() ?? 0;
+          final stock = (product['stock'] as num?)?.toInt() ?? 99;
           final wanted = [quantity, stock - inCart, 99 - inCart]
               .reduce((a, b) => a < b ? a : b);
           if (wanted <= 0) {
@@ -527,7 +527,8 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                         ),
                       if (error != null)
                         Text(message(error),
-                            style: const TextStyle(color: CharmpionPalette.cherry)),
+                            style: const TextStyle(
+                                color: CharmpionPalette.cherry)),
                       if (data['can_confirm_received'] == true)
                         FilledButton(
                             onPressed: busy

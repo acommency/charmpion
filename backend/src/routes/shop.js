@@ -37,7 +37,7 @@ publicRouter.get('/products', route(async (req, res) => {
   if (query.category) { where.push('c.slug=?'); params.push(query.category); }
   if (query.min_price !== undefined) { where.push('p.price>=?'); params.push(query.min_price); }
   if (query.max_price !== undefined) { where.push('p.price<=?'); params.push(query.max_price); }
-  if (query.in_stock) where.push('p.stock>0');
+  if (query.in_stock) where.push('(p.stock IS NULL OR p.stock>0)');
   const [data] = await db.execute(`SELECT ${productColumns} FROM products p ${productJoins}
     WHERE ${where.join(' AND ')} ORDER BY ${sorts[query.sort]} LIMIT 500`, params);
   res.json({ data: data.map(normalize) });

@@ -30,8 +30,10 @@ class _WishlistPageState extends State<WishlistPage> {
               return const Center(child: CircularProgressIndicator());
             }
             return Obx(() {
+              // Read the observable even when the API returned no products.
+              final savedIds = wishlist.ids.toSet();
               final items = snapshot.data!
-                  .where((p) => wishlist.contains(p['id']))
+                  .where((p) => savedIds.contains(int.tryParse('${p['id']}')))
                   .toList();
               if (items.isEmpty) {
                 return const Notice(

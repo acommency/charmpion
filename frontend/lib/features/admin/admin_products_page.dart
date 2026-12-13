@@ -116,7 +116,7 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
 
   Widget _productCard(Map<String, dynamic> product) {
     final active = product['is_active'] == 1 || product['is_active'] == true;
-    final stock = product['stock'] as int;
+    final stock = product['stock'] as int?;
     final image = product['image_url'] as String?;
     return Card(
       color: Colors.white,
@@ -140,7 +140,7 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
         title: Text(product['name'] as String),
         subtitle: Text(
             '${adminMoney(product['price'])} · ${active ? 'Đang bán' : 'Đã ẩn'}\n'
-            '${product['category'] ?? 'Chưa phân loại'} · ${stock == 0 ? 'Hết hàng' : 'Tồn kho $stock'}'),
+            '${product['category'] ?? 'Chưa phân loại'} · ${stock == null ? 'Còn hàng' : stock == 0 ? 'Hết hàng' : 'Tồn kho $stock'}'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _edit(product),
       ),
@@ -182,7 +182,8 @@ class _AdminProductEditorState extends State<AdminProductEditor> {
     description =
         TextEditingController(text: product?['description'] as String?);
     price = TextEditingController(text: product?['price']?.toString());
-    stock = TextEditingController(text: product?['stock']?.toString() ?? '0');
+    stock = TextEditingController(
+        text: product == null ? '0' : product['stock']?.toString() ?? '');
     image = TextEditingController(text: product?['image_url'] as String?);
     gallery = [for (final url in product?['images'] as List? ?? []) '$url'];
     category = product?['category_id'] as int?;
@@ -205,7 +206,7 @@ class _AdminProductEditorState extends State<AdminProductEditor> {
       'name': name.text.trim(),
       'description': description.text.trim(),
       'price': int.parse(price.text),
-      'stock': int.parse(stock.text),
+      'stock': stock.text.trim().isEmpty ? null : int.parse(stock.text),
       'image_url': image.text.trim(),
       'category_id': category,
       'is_active': active,
@@ -311,7 +312,9 @@ class _AdminProductEditorState extends State<AdminProductEditor> {
                 Expanded(
                     child: _numberField(price, 'Giá (₫)', 1, 999999999999)),
                 const SizedBox(width: 12),
-                Expanded(child: _numberField(stock, 'Tồn kho', 0, 2147483647)),
+                Expanded(
+                    child: _numberField(stock, 'Tồn kho', 0, 2147483647,
+                        optional: true)),
               ]),
               const SizedBox(height: 16),
               TextFormField(
@@ -364,13 +367,17 @@ class _AdminProductEditorState extends State<AdminProductEditor> {
       );
 
   Widget _numberField(
-          TextEditingController controller, String label, int min, int max) =>
+          TextEditingController controller, String label, int min, int max,
+          {bool optional = false}) =>
       TextFormField(
         controller: controller,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: _decoration(label),
+        decoration: _decoration(label).copyWith(
+            helperText:
+                optional ? 'Để trống: còn hàng, không đếm số lượng' : null),
         validator: (value) {
+          if (optional && (value ?? '').trim().isEmpty) return null;
           final number = int.tryParse(value ?? '');
           return number == null || number < min || number > max
               ? 'Nhập số hợp lệ.'

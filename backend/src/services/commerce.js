@@ -47,7 +47,7 @@ async function quote(executor, userId, data, lock = false) {
   for (const [id, quantity] of [...quantities].sort(([a], [b]) => a-b)) {
     if (quantity > 99) throw httpError(400, 'Mỗi sản phẩm được mua tối đa 99 món.');
     const [[product]] = await executor.execute(`SELECT id,name,price,stock,image_url FROM products WHERE id=? AND is_active=1 ${lock ? 'FOR UPDATE' : ''}`, [id]);
-    if (!product || product.stock < quantity) throw httpError(409, 'Sản phẩm không còn đủ hàng. Hãy cập nhật giỏ hàng.');
+    if (!product || (product.stock !== null && product.stock < quantity)) throw httpError(409, 'Sản phẩm không còn đủ hàng. Hãy cập nhật giỏ hàng.');
     const price = Number(product.price);
     subtotal += price * quantity;
     items.push({ ...product, price, quantity });
@@ -98,7 +98,7 @@ function designUse(rows, designOf) {
 // its designs.
 async function reserveStock(connection, items) {
   for (const item of items) {
-    if (item.id) await connection.execute('UPDATE products SET stock=stock-? WHERE id=?', [item.quantity, item.id]);
+    if (item.id) await connection.execute('UPDATE products SET stock=stock-? WHERE id=? AND stock IS NOT NULL', [item.quantity, item.id]);
   }
   const { charms, bases } = designUse(items, item => item.design);
   for (const [id, count] of bases) {
@@ -118,7 +118,7 @@ async function restoreStock(connection, orderId) {
     if (row.product_id) products.set(row.product_id, (products.get(row.product_id) || 0) + row.quantity);
   }
   for (const [id, count] of [...products].sort(([a], [b]) => a - b)) {
-    await connection.execute('UPDATE products SET stock=stock+? WHERE id=?', [count, id]);
+    await connection.execute('UPDATE products SET stock=stock+? WHERE id=? AND stock IS NOT NULL', [count, id]);
   }
   const { charms, bases } = designUse(rows, row => row.design_json);
   for (const [id, count] of bases) {

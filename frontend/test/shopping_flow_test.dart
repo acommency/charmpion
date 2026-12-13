@@ -30,6 +30,7 @@ class ShopApi extends ApiService {
   Map<String, dynamic>? submitted;
   Map<String, dynamic> quoteExtra = {};
   String orderStatus = 'pending';
+  num? productStock = 5;
   List<Map<String, dynamic>> orderItems = [
     {'name': 'Daisy Dream', 'quantity': 2, 'unit_price': 89000}
   ];
@@ -49,7 +50,7 @@ class ShopApi extends ApiService {
         'name': 'Daisy Dream',
         'description': 'Mô tả thật từ API',
         'price': 89000,
-        'stock': 5,
+        'stock': productStock,
         'images': <String>[]
       };
   @override
@@ -173,6 +174,21 @@ void main() {
     expect(cart.items.single['quantity'], 2);
     await closeScreen(tester);
   });
+  testWidgets(
+      'available products without a stock count can be added to the cart',
+      (tester) async {
+    api.productStock = null;
+    await screen(tester, '/products/1', const ProductPage());
+    expect(find.text('Còn hàng'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add_circle_outline));
+    await tester.pump();
+    await tester.tap(find.text('Thêm vào giỏ'));
+    await tester.pump();
+    expect(cart.items.single['quantity'], 2);
+    expect(cart.items.single['stock'], isNull);
+    await closeScreen(tester);
+  });
+
   test('Charm Studio designs go to checkout as designs, not products', () {
     for (var i = 0; i < 2; i++) {
       cart.addDesign(
@@ -213,7 +229,8 @@ void main() {
       {'product_id': 3, 'quantity': 1},
     ]);
   });
-  testWidgets('product details list customer reviews and invite buyers to review',
+  testWidgets(
+      'product details list customer reviews and invite buyers to review',
       (tester) async {
     await screen(tester, '/products/1', const ProductPage());
     expect(find.text('Charm rất xinh'), findsOneWidget);
@@ -302,9 +319,7 @@ void main() {
     });
     await screen(tester, '/checkout', const CheckoutPage());
     expect(find.text(money(30000)), findsOneWidget);
-    expect(
-        find.text(
-            'Mua thêm ${money(122000)} để được miễn phí vận chuyển.'),
+    expect(find.text('Mua thêm ${money(122000)} để được miễn phí vận chuyển.'),
         findsOneWidget);
     await tester.enterText(find.widgetWithText(TextFormField, 'Địa chỉ đầy đủ'),
         '12 Đường kiểm thử');
