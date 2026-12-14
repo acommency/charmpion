@@ -645,42 +645,49 @@ class AdminUsersPage extends StatelessWidget {
             }
           }
 
-          final locked = row['is_locked'] == true;
+          final deleted = row['is_deleted'] == true;
+          final locked = row['is_locked'] == true && !deleted;
           final isAdmin = row['role'] == 'admin';
           return Card(
             child: ListTile(
               leading: CircleAvatar(
                   backgroundColor:
                       locked ? CharmpionPalette.blush : CharmpionPalette.heaven,
-                  child: Icon(locked
-                      ? Icons.lock_outline
-                      : isAdmin
-                          ? Icons.admin_panel_settings_outlined
-                          : Icons.person_outline)),
+                  child: Icon(deleted
+                      ? Icons.person_off_outlined
+                      : locked
+                          ? Icons.lock_outline
+                          : isAdmin
+                              ? Icons.admin_panel_settings_outlined
+                              : Icons.person_outline)),
               title: Text('${row['name']}${isAdmin ? ' · Quản trị' : ''}'),
               subtitle: Text(
-                  '${row['email']}${row['phone'] == null ? '' : ' · ${row['phone']}'}\n${row['order_count']} đơn · đã chi ${adminMoney(row['total_spent'])}'),
+                  '${deleted ? 'Khách đã tự xóa tài khoản' : row['email']}${row['phone'] == null ? '' : ' · ${row['phone']}'}\n${row['order_count']} đơn · đã chi ${adminMoney(row['total_spent'])}'),
               isThreeLine: true,
-              trailing: PopupMenuButton<String>(
-                onSelected: (action) => switch (action) {
-                  'lock' => update({'is_locked': true}, 'Đã khóa tài khoản.'),
-                  'unlock' =>
-                    update({'is_locked': false}, 'Đã mở khóa tài khoản.'),
-                  'admin' =>
-                    update({'role': 'admin'}, 'Đã cấp quyền quản trị.'),
-                  _ => update({'role': 'customer'}, 'Đã gỡ quyền quản trị.'),
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                      value: locked ? 'unlock' : 'lock',
-                      child: Text(locked ? 'Mở khóa' : 'Khóa tài khoản')),
-                  PopupMenuItem(
-                      value: isAdmin ? 'customer' : 'admin',
-                      child: Text(isAdmin
-                          ? 'Gỡ quyền quản trị'
-                          : 'Cấp quyền quản trị')),
-                ],
-              ),
+              trailing: deleted
+                  ? const Text('Đã xóa')
+                  : PopupMenuButton<String>(
+                      onSelected: (action) => switch (action) {
+                        'lock' =>
+                          update({'is_locked': true}, 'Đã khóa tài khoản.'),
+                        'unlock' =>
+                          update({'is_locked': false}, 'Đã mở khóa tài khoản.'),
+                        'admin' =>
+                          update({'role': 'admin'}, 'Đã cấp quyền quản trị.'),
+                        _ =>
+                          update({'role': 'customer'}, 'Đã gỡ quyền quản trị.'),
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                            value: locked ? 'unlock' : 'lock',
+                            child: Text(locked ? 'Mở khóa' : 'Khóa tài khoản')),
+                        PopupMenuItem(
+                            value: isAdmin ? 'customer' : 'admin',
+                            child: Text(isAdmin
+                                ? 'Gỡ quyền quản trị'
+                                : 'Cấp quyền quản trị')),
+                      ],
+                    ),
             ),
           );
         },

@@ -56,7 +56,7 @@ publicRouter.get('/products/:id', route(async (req, res) => {
 
 publicRouter.get('/products/:id/reviews', route(async (req, res) => {
   const id = idSchema.parse(req.params.id);
-  const [data] = await db.execute(`SELECT r.id,r.rating,r.comment,r.created_at,r.updated_at,u.name AS user_name
+  const [data] = await db.execute(`SELECT r.id,r.rating,r.comment,r.created_at,r.updated_at,u.name AS user_name,u.avatar_url AS user_avatar
     FROM reviews r JOIN users u ON u.id=r.user_id WHERE r.product_id=? ORDER BY COALESCE(r.updated_at,r.created_at) DESC,r.id DESC LIMIT 100`, [id]);
   const [rows] = await db.execute('SELECT rating,COUNT(*) AS total FROM reviews WHERE product_id=? GROUP BY rating', [id]);
   const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };

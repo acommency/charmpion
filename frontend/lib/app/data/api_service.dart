@@ -183,9 +183,39 @@ class ApiService extends GetxService {
     return user.value!;
   }
 
-  Future<void> saveProfile(String name, String phone) async {
-    user.value = Map<String, dynamic>.from(
-        (await dio.patch('/me', data: {'name': name, 'phone': phone})).data);
+  /// Saves the profile. [birthday] is `yyyy-MM-dd`; null clears it and
+  /// clears [gender] alike, so both are always sent.
+  Future<void> saveProfile(String name, String phone,
+      {String? birthday, String? gender}) async {
+    user.value = Map<String, dynamic>.from((await dio.patch('/me', data: {
+      'name': name,
+      'phone': phone,
+      'birthday': birthday,
+      'gender': gender,
+    }))
+        .data);
+  }
+
+  /// Orders per status, money spent and saved items for the profile page.
+  Future<Map<String, dynamic>> accountSummary() async =>
+      Map<String, dynamic>.from((await dio.get('/me/summary')).data);
+
+  Future<void> uploadAvatar(XFile file) async {
+    final form = FormData.fromMap({
+      'image': MultipartFile.fromBytes(await file.readAsBytes(),
+          filename: file.name),
+    });
+    user.value = Map<String, dynamic>.from((await dio.post('/me/avatar',
+            data: form,
+            options: Options(
+                sendTimeout: const Duration(seconds: 60),
+                receiveTimeout: const Duration(seconds: 60))))
+        .data);
+  }
+
+  Future<void> removeAvatar() async {
+    user.value =
+        Map<String, dynamic>.from((await dio.delete('/me/avatar')).data);
   }
 
   Future<void> changePassword(String current, String next) async {
@@ -275,6 +305,16 @@ class ApiService extends GetxService {
   Future<void> unlinkGoogle(String password) async {
     user.value = Map<String, dynamic>.from(
         (await dio.delete('/me/google', data: {'password': password})).data);
+  }
+
+  /// Deletes the signed-in account. Password accounts confirm with their
+  /// password; Google-only accounts confirm by signing in to Google again.
+  Future<void> deleteAccount({String? password}) async {
+    final data = user.value?['password_login_enabled'] == true
+        ? {'password': password ?? ''}
+        : {'id_token': await _googleToken()};
+    await dio.post('/me/delete', data: data);
+    await signOut();
   }
 
   Future<Map<String, dynamic>> dashboard() async =>

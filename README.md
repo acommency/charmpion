@@ -16,11 +16,22 @@ Sau khi sửa code, chạy `start-charmpion-android.cmd -Rebuild` để biên d�
 
 Nhấp đúp `start-charmpion.cmd` trong thư mục dự án. Tệp này khởi động MySQL portable, API và giao diện web, rồi mở **http://localhost:8080** trong trình duyệt. Bộ công cụ, dữ liệu và log được lưu tại `.local/`; cấu hình riêng nằm trong `.env` và `backend/.env`.
 
-Sau khi sửa code Flutter, biên dịch lại bằng PowerShell tại thư mục gốc:
+Sau khi sửa code Flutter, biên dịch lại bằng PowerShell tại thư mục gốc (script build web với `--no-tree-shake-icons` vì Windows Smart App Control trên máy này chặn công cụ `font-subset.exe` của Flutter; tự chạy `flutter build web`/`flutter build apk --release` cũng cần thêm cờ này, nếu không sẽ báo "An Application Control policy has blocked this file"):
 
 ```powershell
 .\start-charmpion.cmd -Rebuild
 ```
+
+## Trang quản trị (web riêng)
+
+Phần quản trị cửa hàng là một **web app riêng**, không nằm trong app khách. Cả hai dùng chung một dự án Flutter nhưng có điểm khởi động khác nhau: app khách `frontend/lib/main.dart`, quản trị `frontend/lib/main_admin.dart`. Nhờ vậy app trên điện thoại khách không chứa màn hình quản trị và các thư viện chỉ admin dùng (xử lý ảnh, đọc Excel/ZIP, biểu đồ).
+
+- Nhấp đúp `start-charmpion-admin.cmd` để mở **http://localhost:8081**. `start-charmpion.cmd` cũng bật trang này (cửa hàng ở cổng 8080).
+- Chỉ tài khoản có vai trò `admin` vào được; tài khoản khách bị từ chối. Không có đăng ký trên trang quản trị: admin cấp quyền cho tài khoản có sẵn trong mục **Khách hàng**. Có **Quên mật khẩu**.
+- Mở được bằng trình duyệt điện thoại, nên vẫn chụp ảnh charm/dây trực tiếp bằng điện thoại được.
+- Trong app khách, tài khoản admin thấy mục **Quản lý cửa hàng** ở trang Tài khoản; mục này mở trang quản trị trên trình duyệt. Trên trang quản trị, nút hình cửa hàng mở trang khách.
+- Địa chỉ giữa hai bên đặt lúc build: app khách `--dart-define=ADMIN_URL=https://quantri.ten-mien.vn`, trang quản trị `--dart-define=SHOP_URL=https://ten-mien.vn`. Để trống thì nút liên kết được ẩn.
+- Build tay trang quản trị: `flutter build web --no-tree-shake-icons -t lib/main_admin.dart -o build/web_admin --dart-define=API_URL=https://ten-mien-api/api/v1`. Khi đưa lên máy chủ, đặt `CLIENT_ORIGIN` trong `backend/.env` gồm cả địa chỉ trang khách và trang quản trị.
 
 Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chuyển sang máy mới, cần thiết lập lại môi trường theo các bước bên dưới.
 
@@ -29,7 +40,8 @@ Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chu
 - **Logo Charmpion** ở đầu trang chủ, trang đăng nhập, icon app Android (adaptive icon nền HEAVEN `#97BBDF`), màn hình chờ và favicon web. Ảnh nằm ở `frontend/assets/brand/` (`logo.png`, `logo_mark.png`, `logo_wordmark.png`), icon Android ở `frontend/android/app/src/main/res/mipmap-*`, icon web ở `frontend/web/`.
 - Chạm vào sản phẩm để xem ảnh, mô tả, giá và tồn kho; chọn số lượng trước khi thêm giỏ.
 - Giỏ hàng lưu trên thiết bị và đồng bộ theo tài khoản khi đăng nhập (thiết kế Charm Studio chỉ lưu trên thiết bị). Thanh toán dùng giá và tồn kho trên máy chủ, có voucher và chống tạo đơn trùng khi thử lại.
-- **Tài khoản** có hồ sơ, số điện thoại, nhiều địa chỉ giao hàng, địa chỉ mặc định, mật khẩu và liên kết Google.
+- **Tài khoản** là trang hồ sơ: ảnh đại diện, tên, email, ngày tham gia; số đơn, số tiền đã chi, số sản phẩm yêu thích; hàng **Đơn mua** (Chờ xác nhận, Đang chuẩn bị, Đang giao, Chờ đánh giá) có số đếm, chạm để mở danh sách đơn đã lọc sẵn. **Hồ sơ cá nhân** sửa ảnh đại diện (chọn ảnh hoặc chụp, tối đa 5 MB, app thu về 512px; ảnh cũ bị xóa khỏi máy chủ), họ tên, số điện thoại, ngày sinh, giới tính và liên kết Google. Ngoài ra có nhiều địa chỉ giao hàng, địa chỉ mặc định và mật khẩu. Ảnh tự tải lên được giữ khi liên kết/hủy liên kết Google. Ảnh đại diện hiện cạnh tên trong đánh giá sản phẩm. API: `GET /me/summary`, `POST`/`DELETE /me/avatar`; `GET /orders?status=preparing` lấy đơn đã xác nhận và đang đóng gói.
+- Các thành phần Material (lịch chọn ngày, menu sao chép/dán, chú thích nút) hiển thị tiếng Việt.
 - **Đơn hàng & lịch sử mua hàng** hiển thị tiến trình xử lý, thanh toán, người nhận, mã vận đơn; khách có thể hủy đơn chờ xác nhận chưa thanh toán và xác nhận đã nhận đơn đang giao.
 - Admin cập nhật trạng thái đơn và nhập đơn vị vận chuyển/mã vận đơn trong chi tiết đơn. App khách tải lại tiến trình định kỳ khi đang mở trang đơn. Chưa kết nối API theo dõi tự động của hãng vận chuyển.
 - Mẫu voucher trong database local: `WELCOME10` giảm 10%, tối đa 30.000đ, đơn từ 99.000đ; `CHARM20K` giảm 20.000đ, đơn từ 199.000đ. Mỗi mã dùng một lần mỗi tài khoản, đơn hủy không giữ lượt sử dụng.
@@ -41,6 +53,7 @@ Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chu
 - **Thông báo trong app** (biểu tượng chuông) khi đặt hàng, đổi trạng thái, có mã vận đơn hoặc thanh toán thành công. App kiểm tra thông báo mới mỗi phút khi đang mở.
 - **Quên mật khẩu**: gửi mã 6 số qua email, hiệu lực 15 phút, sai 5 lần phải xin mã mới. Cần cấu hình SMTP bên dưới; khi chưa cấu hình và không chạy production, mã được in ra log backend để thử.
 - Đăng nhập sai quá 10 lần trong 15 phút cho cùng email sẽ bị tạm chặn.
+- **Xóa tài khoản** (cuối trang Tài khoản, Google Play yêu cầu): khách nhập mật khẩu (tài khoản chỉ dùng Google thì đăng nhập Google lại) để xác nhận. Họ tên, email, số điện thoại, địa chỉ, giỏ hàng, yêu thích, đánh giá và thông báo bị xóa; đơn hàng cũ được giữ để đối soát và hiện là "Tài khoản đã xóa" trong mục Khách hàng của admin. Không xóa được khi còn đơn đang xử lý; tài khoản quản trị không tự xóa được. Email được dùng lại để đăng ký mới. API: `POST /me/delete`.
 - Admin có thêm: **Danh mục**, **Banner**, **Voucher**, **Khách hàng** (khóa tài khoản, cấp/gỡ quyền quản trị, có hiệu lực ngay) và **Đánh giá** (gỡ đánh giá vi phạm). Mọi thay đổi được ghi vào `admin_audit_logs`. Admin hủy đơn QR chưa thanh toán sẽ hủy luôn link payOS.
 - **Ảnh sản phẩm và banner**: admin bấm **Chọn ảnh từ máy** để tải ảnh JPG, PNG hoặc WebP (tối đa 5 MB, app tự thu nhỏ còn 1600px) hoặc vẫn dán đường dẫn ảnh. Mỗi sản phẩm có ảnh chính và tối đa 8 ảnh khác. Ảnh lưu trên máy chủ API tại `backend/uploads/` (đổi bằng `UPLOAD_DIR` trong `backend/.env`); thư mục này không được commit, cần sao lưu cùng database khi chuyển máy chủ.
 - **Phí vận chuyển**: admin đặt trong **Phí vận chuyển** (phí mỗi đơn và mức miễn phí theo tiền hàng trước voucher). Mặc định 0đ, tức miễn phí. Thanh toán hiện phí và số tiền cần mua thêm để được miễn phí; đơn đã đặt giữ phí lúc đặt.
@@ -62,13 +75,21 @@ Phần mở nhanh dùng bộ công cụ local đã cài trên máy này. Khi chu
   - **Tải file mẫu** (có trang Hướng dẫn) và **Xuất danh sách** hiện có ra Excel để sửa rồi nhập lại. API: `POST /admin/charms/import`, `POST /admin/products/import` với `{rows, dry_run}`.
 - **Banner**: chọn hành động khi bấm (Charm Studio, trang voucher, một danh mục hoặc một sản phẩm) từ danh sách. Đường dẫn ảnh dán vào phải là `https://` vì bản Android release không tải ảnh `http://`.
 
+### Chạy sau reverse proxy và giới hạn truy cập
+
+API giới hạn 1.000 request mỗi 15 phút cho mỗi địa chỉ IP (đổi bằng `API_RATE_LIMIT`); đăng nhập, đăng ký và quên mật khẩu có giới hạn riêng chặt hơn. Khi đặt API sau nginx, Cloudflare hoặc ngrok, đặt `TRUST_PROXY=1` (số proxy đứng trước API) trong `backend/.env`. Nếu không, mọi khách bị tính chung địa chỉ của proxy và cả cửa hàng có thể bị chặn cùng lúc.
+
+### Skill cho Claude Code
+
+`.claude/skills/` chứa 9 skill chính thức của nhóm Flutter/Dart (từ [flutter/agent-plugins](https://github.com/flutter/agent-plugins), giấy phép BSD, kèm file `LICENSE` trong từng thư mục): bố cục responsive, sửa lỗi layout, widget test, integration test, kiến trúc, phân tích tĩnh, sửa lỗi runtime, unit test và pattern matching. Claude Code tự dùng khi việc đang làm phù hợp.
+
 ### Gửi email (quên mật khẩu)
 
 Thêm vào `backend/.env`: `SMTP_HOST`, `SMTP_PORT` (587 hoặc 465), `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (ví dụ `Charmpion <no-reply@ten-mien.vn>`), rồi khởi động lại backend.
 
 ### Chuẩn bị bản phát hành Android
 
-- Bản release chỉ cho phép HTTPS, nên build với `--dart-define=API_URL=https://ten-mien-api/api/v1`.
+- Bản release chỉ cho phép HTTPS, nên build với `--dart-define=API_URL=https://ten-mien-api/api/v1` (thêm `--dart-define=ADMIN_URL=https://...` nếu muốn admin mở trang quản trị từ app).
 - Tạo upload keystore và file `frontend/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; file này không được commit). Thiếu file thì bản release vẫn ký bằng key debug và không đưa lên Google Play được.
 - Đổi applicationId khi build: `flutter build appbundle -PcharmpionApplicationId=vn.tencuahang.charmpion ...`. Đăng nhập Google cần tạo thêm Android OAuth client cho applicationId mới và SHA-1 của keystore.
 
@@ -179,7 +200,7 @@ Mở emulator Android trong Device Manager trước khi chạy `flutter run`. D�
 - Trang khám phá sản phẩm, tìm kiếm qua API, ảnh cache, giỏ hàng cục bộ, đăng ký/đăng nhập JWT và tạo đơn COD hoặc chọn VietQR.
 - Charm Builder 2D bằng widget Flutter, lưu bản nháp trên thiết bị khi chưa đăng nhập.
 - Danh mục bán hàng có các mẫu vòng tay, móc khóa, ốp điện thoại, kẹp tóc, dây túi và vòng cổ; `backend/sql/catalog_seed.sql` dùng để thêm bộ catalog này cho database đã khởi tạo trước.
-- Tài khoản có vai trò `admin` sẽ mở dashboard khi đăng nhập. Vào **Sản phẩm** để thêm, sửa giá/tồn kho, cập nhật đường dẫn ảnh hoặc ẩn mẫu. Vào **Đơn hàng** để lọc theo trạng thái, xem chi tiết, xử lý đơn và xác nhận khoản tiền đã nhận. Hủy đơn chưa thanh toán sẽ trả sản phẩm về tồn kho.
+- Tài khoản có vai trò `admin` dùng trang quản trị web riêng (xem **Trang quản trị**). Vào **Sản phẩm** để thêm, sửa giá/tồn kho, cập nhật đường dẫn ảnh hoặc ẩn mẫu. Vào **Đơn hàng** để lọc theo trạng thái, xem chi tiết, xử lý đơn và xác nhận khoản tiền đã nhận. Hủy đơn chưa thanh toán sẽ trả sản phẩm về tồn kho.
 - API sản phẩm, danh mục, tài khoản, tạo đơn với transaction/khóa tồn kho và dữ liệu dashboard admin.
 - Thư viện Flutter theo stack đã yêu cầu; Express, mysql2, Zod, bcrypt, JWT, Cloudinary, multer và Firebase Admin trong backend.
 

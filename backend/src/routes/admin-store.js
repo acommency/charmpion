@@ -347,12 +347,12 @@ router.patch('/coupons/:id', route(async (req, res) => {
 router.get('/users', route(async (req, res) => {
   const { page, search } = pageSchema.parse(req.query);
   const like = contains(search);
-  const [data] = await db.execute(`SELECT u.id,u.name,u.email,u.phone,u.role,u.is_locked,u.created_at,
+  const [data] = await db.execute(`SELECT u.id,u.name,u.email,u.phone,u.role,u.is_locked,u.deleted_at,u.created_at,
     (SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id) AS order_count,
     (SELECT COALESCE(SUM(o.total_amount),0) FROM orders o WHERE o.user_id=u.id AND o.payment_status='paid') AS total_spent
     FROM users u WHERE (?='' OR u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?) ORDER BY u.id DESC LIMIT 21 OFFSET ?`,
   [search, like, like, like, (page - 1) * 20]);
-  res.json({ data: data.slice(0, 20).map(row => ({ ...row, is_locked: Boolean(row.is_locked), order_count: Number(row.order_count), total_spent: Number(row.total_spent) })), has_more: data.length > 20 });
+  res.json({ data: data.slice(0, 20).map(row => ({ ...row, is_locked: Boolean(row.is_locked), is_deleted: Boolean(row.deleted_at), order_count: Number(row.order_count), total_spent: Number(row.total_spent) })), has_more: data.length > 20 });
 }));
 router.patch('/users/:id', route(async (req, res) => {
   const id = idSchema.parse(req.params.id);
@@ -360,8 +360,10 @@ router.patch('/users/:id', route(async (req, res) => {
   if (id === req.user.id) throw httpError(409, 'Bạn không thể đổi quyền hoặc khóa chính tài khoản của mình.');
   const fields = Object.entries(data).filter(([, value]) => value !== undefined);
   if (!fields.length) throw httpError(400, 'Không có thay đổi nào.');
-  const [result] = await db.execute(`UPDATE users SET ${fields.map(([key]) => `${key}=?`).join(',')} WHERE id=?`, [...fields.map(([, value]) => value), id]);
-  if (!result.affectedRows) throw httpError(404, 'Không tìm thấy người dùng.');
+  const [[target]] = await db.execute('SELECT deleted_at FROM users WHERE id=?', [id]);
+  if (!target) throw httpError(404, 'Không tìm thấy người dùng.');
+  if (target.deleted_at) throw httpError(409, 'Khách đã xóa tài khoản này, không thể thay đổi.');
+  await db.execute(`UPDATE users SET ${fields.map(([key]) => `${key}=?`).join(',')} WHERE id=?`, [...fields.map(([, value]) => value), id]);
   await audit(req, 'user.update', 'user', id, data);
   res.json({ success: true });
 }));

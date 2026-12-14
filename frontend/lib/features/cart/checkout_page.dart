@@ -61,6 +61,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 
   Future<void> load() async {
+    // Reached with an empty cart (Back after ordering, a reload on the web):
+    // there is nothing to price, so the page explains instead.
+    if (items.isEmpty) {
+      setState(() => loading = false);
+      return;
+    }
     setState(() {
       loading = true;
       error = null;
@@ -172,6 +178,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
       appBar: AppBar(title: const Text('Thanh toán')),
       body: loading
           ? const Center(child: CircularProgressIndicator())
+          : items.isEmpty
+          ? Notice('Giỏ hàng đang trống, chưa có gì để thanh toán.',
+              icon: Icons.shopping_bag_outlined,
+              action: 'Tiếp tục mua sắm',
+              retry: () => Get.offAllNamed('/'))
           : error != null
               ? Notice(message(error), retry: load)
               : Form(

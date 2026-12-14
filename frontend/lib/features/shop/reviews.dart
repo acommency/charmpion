@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
 import '../../app/theme/charmpion_theme.dart';
 import 'shop_ui.dart';
+import '../account/profile_widgets.dart';
 
 class Stars extends StatelessWidget {
   const Stars(this.value, {super.key, this.size = 16});
@@ -109,7 +110,8 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                 maxLines: 4,
                 decoration: field('Chia sẻ cảm nhận của bạn (không bắt buộc)')),
             if (error != null)
-              Text(error!, style: const TextStyle(color: CharmpionPalette.cherry)),
+              Text(error!,
+                  style: const TextStyle(color: CharmpionPalette.cherry)),
             const SizedBox(height: 8),
             FilledButton(
                 onPressed: busy ? null : submit,
@@ -125,6 +127,11 @@ class ReviewTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
+          UserAvatar(
+              name: '${review['user_name']}',
+              url: review['user_avatar'] as String?,
+              radius: 15),
+          const SizedBox(width: 10),
           Expanded(
               child: Text('${review['user_name']}',
                   style: const TextStyle(fontWeight: FontWeight.w700))),

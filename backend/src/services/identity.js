@@ -3,12 +3,13 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const { httpError } = require('../lib/http');
 
-const userColumns = 'id,name,email,phone,role,google_email,avatar_url,password_login_enabled,is_locked';
+const userColumns = `id,name,email,phone,role,google_email,avatar_url,password_login_enabled,is_locked,deleted_at,
+  DATE_FORMAT(birthday,'%Y-%m-%d') AS birthday,gender,created_at`;
 async function profile(id, executor = db) {
   const [[user]] = await executor.execute(`SELECT ${userColumns} FROM users WHERE id=?`, [id]);
-  if (!user) throw httpError(401, 'Tài khoản không còn tồn tại.');
+  if (!user || user.deleted_at) throw httpError(401, 'Tài khoản không còn tồn tại.');
   if (user.is_locked) throw httpError(403, 'Tài khoản đã bị khóa. Vui lòng liên hệ cửa hàng.');
-  delete user.is_locked;
+  delete user.is_locked; delete user.deleted_at;
   return { ...user, password_login_enabled: Boolean(user.password_login_enabled), google_linked: Boolean(user.google_email) };
 }
 function session(user) {

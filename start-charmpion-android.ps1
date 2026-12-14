@@ -19,7 +19,8 @@ if (-not $AvdName) {
     $AvdName = if (Test-Path -LiteralPath (Join-Path $env:ANDROID_AVD_HOME 'Charmpion_Google.ini')) { 'Charmpion_Google' } else { 'Charmpion' }
 }
 
-& (Join-Path $projectRoot 'start-charmpion.ps1') -BackendOnly
+# Also serves the admin web app, opened from the shop app by admin accounts.
+& (Join-Path $projectRoot 'start-charmpion.ps1') -NoOpen
 
 if ($Rebuild -or -not (Test-Path -LiteralPath $apk)) {
     Push-Location (Join-Path $projectRoot 'frontend')
@@ -28,7 +29,7 @@ if ($Rebuild -or -not (Test-Path -LiteralPath $apk)) {
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & (Join-Path $projectRoot '.local\flutter\bin\flutter.bat') build apk --debug --dart-define=API_URL=http://10.0.2.2:3000/api/v1
+        & (Join-Path $projectRoot '.local\flutter\bin\flutter.bat') build apk --debug --dart-define=API_URL=http://10.0.2.2:3000/api/v1 --dart-define=ADMIN_URL=http://10.0.2.2:8081
         if ($LASTEXITCODE -ne 0) { throw 'Android build failed.' }
     } finally {
         $ErrorActionPreference = $previousPreference
@@ -39,6 +40,12 @@ if ($Rebuild -or -not (Test-Path -LiteralPath $apk)) {
 if (-not (Test-Path -LiteralPath (Join-Path $env:ANDROID_AVD_HOME "$AvdName.ini"))) {
     throw "The Android virtual device $AvdName has not been created yet."
 }
+# adb reports starting its server on stderr, which would stop this script
+# when its output is redirected; start it first, ignoring that message.
+$previousPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $adb start-server *> $null
+$ErrorActionPreference = $previousPreference
 $connected = & $adb devices
 if ($connected -match '^emulator-5554\s+device\s*$') {
     $runningAvd = (& $adb -s $device emu avd name | Select-Object -First 1).Trim()

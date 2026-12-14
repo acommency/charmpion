@@ -43,13 +43,15 @@ router.post('/orders', route(async(req,res)=>{
   res.status(result.created?201:200).json(await orderDetail(result.id,req.user.id));
 }));
 router.get('/orders',route(async(req,res)=>{
-  const {page,status}=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['pending','confirmed','packing','shipping','completed','cancelled']).optional()}).parse(req.query);
+  const {page,status}=z.object({page:z.coerce.number().int().min(1).max(10000).default(1),status:z.enum(['pending','confirmed','packing','preparing','shipping','completed','cancelled']).optional()}).parse(req.query);
+  // "preparing" is how customers see confirmed and packing orders together.
+  const statuses=status==='preparing'?['confirmed','packing']:status?[status]:[];
   const [data]=await db.execute(`SELECT o.id,o.order_code,o.total_amount,o.status,o.payment_method,o.payment_status,o.created_at,
     (SELECT SUM(quantity) FROM order_items WHERE order_id=o.id) AS item_count,
     (SELECT COALESCE(oi.product_name,p.name) FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_product,
     (SELECT p.image_url FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_image,
     (SELECT oi.design_json IS NOT NULL FROM order_items oi WHERE oi.order_id=o.id ORDER BY oi.id LIMIT 1) AS first_is_design
-    FROM orders o WHERE o.user_id=? ${status?'AND o.status=?':''} ORDER BY o.id DESC LIMIT 21 OFFSET ?`,[req.user.id,...(status?[status]:[]),(page-1)*20]);
+    FROM orders o WHERE o.user_id=? ${statuses.length?`AND o.status IN (${statuses.map(()=>'?').join(',')})`:''} ORDER BY o.id DESC LIMIT 21 OFFSET ?`,[req.user.id,...statuses,(page-1)*20]);
   res.json({data:data.slice(0,20),has_more:data.length>20});
 }));
 router.get('/orders/:id',route(async(req,res)=>res.json(await orderDetail(idSchema.parse(req.params.id),req.user.id))));

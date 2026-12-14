@@ -48,6 +48,13 @@ async function saveImage(req, res) {
   return `/uploads/${name}`;
 }
 
+// Deletes a file uploaded here (a customer's old avatar). Other addresses and
+// files that are already gone are ignored.
+async function removeImage(url) {
+  if (!url || !PUBLIC_PATH.test(url)) return;
+  await fs.unlink(path.join(directory(), path.basename(url))).catch(() => {});
+}
+
 // Images are loaded by the web app from another origin, so they must allow
 // cross-origin use; uploaded names are unique, so they can be cached for long.
 function serve() {
@@ -57,4 +64,4 @@ function serve() {
   });
 }
 
-module.exports = { saveImage, serve, imageType, imageUrl, MAX_BYTES };
+module.exports = { saveImage, removeImage, serve, imageType, imageUrl, MAX_BYTES };

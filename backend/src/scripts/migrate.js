@@ -176,6 +176,18 @@ async function charmGroups(_connection, { column }) {
   await column('charms', 'group_name', 'VARCHAR(40) NULL');
 }
 
+// Customers can delete their own account. The row stays (orders refer to it)
+// but loses everything that identifies the person; deleted_at marks it.
+async function accountDeletion(_connection, { column }) {
+  await column('users', 'deleted_at', 'DATETIME NULL');
+}
+
+// Profile details customers may add: birthday and gender.
+async function profileDetails(_connection, { column }) {
+  await column('users', 'birthday', 'DATE NULL');
+  await column('users', 'gender', "ENUM('female','male','other') NULL");
+}
+
 const steps = [
   ['002_customer_commerce', customerCommerce],
   ['003_shop_features', shopFeatures],
@@ -186,6 +198,8 @@ const steps = [
   ['008_studio_bases', studioBases],
   ['009_studio_layouts', studioLayouts],
   ['010_charm_groups', charmGroups],
+  ['011_account_deletion', accountDeletion],
+  ['012_profile_details', profileDetails],
 ];
 
 if (require.main === module) {

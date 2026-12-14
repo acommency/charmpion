@@ -14,10 +14,23 @@ class OrdersPage extends StatefulWidget {
   State<OrdersPage> createState() => _OrdersPageState();
 }
 
+/// The filters customers see. Confirmed and packing orders are shown
+/// together, as orders the shop is preparing.
+const _filters = {
+  'pending': 'Chờ xác nhận',
+  'preparing': 'Đang chuẩn bị',
+  'shipping': 'Đang giao',
+  'completed': 'Hoàn tất',
+  'cancelled': 'Đã hủy',
+};
+
 class _OrdersPageState extends State<OrdersPage> {
   final api = Get.find<ApiService>();
   final rows = <Map<String, dynamic>>[];
-  String? status;
+  // Opened from the profile with ?status=..., the list starts filtered.
+  String? status = _filters.containsKey(Get.parameters['status'])
+      ? Get.parameters['status']
+      : null;
   int page = 1;
   bool loading = true, more = false;
   Object? error;
@@ -61,12 +74,12 @@ class _OrdersPageState extends State<OrdersPage> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 children: [
-                  for (final key in <String?>[null, ...statuses.keys])
+                  for (final key in <String?>[null, ..._filters.keys])
                     Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
                             label:
-                                Text(key == null ? 'Tất cả' : statuses[key]!),
+                                Text(key == null ? 'Tất cả' : _filters[key]!),
                             selected: status == key,
                             onSelected: loading
                                 ? null
@@ -527,7 +540,8 @@ class _OrderDetailPageState extends State<OrderDetailPage>
                         ),
                       if (error != null)
                         Text(message(error),
-                            style: const TextStyle(color: CharmpionPalette.cherry)),
+                            style: const TextStyle(
+                                color: CharmpionPalette.cherry)),
                       if (data['can_confirm_received'] == true)
                         FilledButton(
                             onPressed: busy

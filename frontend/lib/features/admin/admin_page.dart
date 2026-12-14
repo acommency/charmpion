@@ -5,6 +5,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../app/data/api_service.dart';
+import '../../app/links.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../app/theme/charmpion_theme.dart';
 import 'admin_orders_page.dart';
 import 'admin_products_page.dart';
@@ -48,17 +50,18 @@ class _AdminPageState extends State<AdminPage> {
           title: const Text('Quản trị Charmpion',
               style: TextStyle(fontWeight: FontWeight.w800)),
           actions: [
-            // After signing in, an admin lands here with nothing to go back
-            // to; this opens the shop as customers see it.
-            if (!Navigator.of(context).canPop())
+            // Opens the shop as customers see it, in a new tab.
+            if (shopUrl.isNotEmpty)
               IconButton(
                 tooltip: 'Xem cửa hàng',
                 icon: const Icon(Icons.storefront_outlined),
-                onPressed: () => Get.offAllNamed('/'),
+                onPressed: () =>
+                    launchUrl(Uri.parse(shopUrl), webOnlyWindowName: '_blank'),
               ),
             IconButton(
               tooltip: 'Đăng xuất',
               icon: const Icon(Icons.logout),
+              // The admin app's start page shows the sign-in form again.
               onPressed: () async {
                 await api.signOut();
                 Get.offAllNamed('/');
@@ -305,7 +308,12 @@ class _AdminPageState extends State<AdminPage> {
       padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
       decoration: BoxDecoration(
           color: Colors.white, borderRadius: BorderRadius.circular(18)),
-      child: BarChart(BarChartData(
+      child: Stack(alignment: Alignment.center, children: [
+        // Six empty bars alone look like a chart that failed to load.
+        if (highest == 0)
+          const Text('Chưa có doanh thu đã thu trong 6 tháng này.',
+              style: TextStyle(color: CharmpionPalette.mutedInk)),
+        BarChart(BarChartData(
         maxY: highest == 0 ? 1 : highest * 1.25,
         alignment: BarChartAlignment.spaceAround,
         gridData: const FlGridData(show: false),
@@ -353,6 +361,7 @@ class _AdminPageState extends State<AdminPage> {
             ]),
         ],
       )),
+      ]),
     );
   }
 

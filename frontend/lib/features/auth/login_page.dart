@@ -31,11 +31,7 @@ class _LoginPageState extends State<LoginPage> {
     busy.value = true;
     try {
       await api.googleLogin();
-      if (api.user.value?['role'] == 'admin') {
-        Get.offAllNamed('/admin');
-      } else {
-        Get.back();
-      }
+      Get.back();
     } catch (error) {
       showError(error);
     } finally {
@@ -50,12 +46,8 @@ class _LoginPageState extends State<LoginPage> {
         await api.register(name.text, email.text, password.text);
         Get.back();
       } else {
-        final user = await api.login(email.text, password.text);
-        if (user['role'] == 'admin') {
-          Get.offAllNamed('/admin');
-        } else {
-          Get.back();
-        }
+        await api.login(email.text, password.text);
+        Get.back();
       }
       Get.snackbar('Xin chào!', 'Đăng nhập thành công.');
     } catch (e) {

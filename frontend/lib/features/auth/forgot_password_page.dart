@@ -54,9 +54,13 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   Future<void> reset() => run(() async {
         await api.resetPassword(
             email.text.trim(), code.text.trim(), password.text);
-        Get.back(result: true);
-        Get.back(result: true);
-        Get.snackbar('Đã đặt lại mật khẩu', 'Bạn đã đăng nhập với mật khẩu mới.',
+        // Close this page and the sign-in page under it, whichever app
+        // (shop or admin) opened them.
+        Get.until((route) =>
+            route.settings.name != '/forgot-password' &&
+            route.settings.name != '/login');
+        Get.snackbar(
+            'Đã đặt lại mật khẩu', 'Bạn đã đăng nhập với mật khẩu mới.',
             snackPosition: SnackPosition.BOTTOM);
       });
 
@@ -73,9 +77,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 controller: email,
                 enabled: !sent,
                 keyboardType: TextInputType.emailAddress,
-                validator: (v) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(v?.trim() ?? '')
-                    ? null
-                    : 'Email chưa hợp lệ.',
+                validator: (v) =>
+                    RegExp(r'^\S+@\S+\.\S+$').hasMatch(v?.trim() ?? '')
+                        ? null
+                        : 'Email chưa hợp lệ.',
                 decoration: field('Email')),
             if (sent) ...[
               const SizedBox(height: 12),
@@ -100,8 +105,8 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             if (error != null)
               Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child:
-                      Text(error!, style: const TextStyle(color: CharmpionPalette.cherry))),
+                  child: Text(error!,
+                      style: const TextStyle(color: CharmpionPalette.cherry))),
             const SizedBox(height: 16),
             FilledButton(
                 onPressed: busy ? null : (sent ? reset : request),

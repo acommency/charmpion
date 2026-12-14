@@ -9,8 +9,8 @@ async function auth(req, res, next) {
   try { claims = jwt.verify(token, process.env.JWT_SECRET); }
   catch { return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn.' }); }
   try {
-    const [[user]] = await db.execute('SELECT id,role,is_locked FROM users WHERE id=?', [claims.id]);
-    if (!user) return res.status(401).json({ message: 'Tài khoản không còn tồn tại.' });
+    const [[user]] = await db.execute('SELECT id,role,is_locked,deleted_at FROM users WHERE id=?', [claims.id]);
+    if (!user || user.deleted_at) return res.status(401).json({ message: 'Tài khoản không còn tồn tại.' });
     if (user.is_locked) return res.status(403).json({ message: 'Tài khoản đã bị khóa. Vui lòng liên hệ cửa hàng.' });
     req.user = { ...claims, id: user.id, role: user.role };
     next();

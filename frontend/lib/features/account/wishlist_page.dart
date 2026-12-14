@@ -30,8 +30,12 @@ class _WishlistPageState extends State<WishlistPage> {
               return const Center(child: CircularProgressIndicator());
             }
             return Obx(() {
+              // Read the saved ids even when the list is empty: Obx must
+              // always use an observable, and un-hearting a product here
+              // removes it from the page at once.
+              final saved = wishlist.ids.toSet();
               final items = snapshot.data!
-                  .where((p) => wishlist.contains(p['id']))
+                  .where((p) => saved.contains(int.tryParse('${p['id']}')))
                   .toList();
               if (items.isEmpty) {
                 return const Notice(

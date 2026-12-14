@@ -633,3 +633,91 @@ test('admins import products with categories and photos; unknown categories are 
   ]);
   await request(app).post('/api/v1/admin/products/import').set(admin).send({rows:[]}).expect(400);
 });
+
+test('customers can delete their account once no order is in progress', async () => {
+  const email='leaving@charmpion.test';
+  const signup=(await request(app).post('/api/v1/auth/register').send({name:'Khách rời đi',email,password:'TestPassword123'}).expect(201)).body;
+  const own={Authorization:`Bearer ${signup.token}`};
+  await request(app).post('/api/v1/me/addresses').set(own).send({recipient:'Khách rời đi',phone:'0901234567',address:'12 Đường kiểm thử'}).expect(201);
+  await request(app).post('/api/v1/wishlist').set(own).send({product_id:1}).expect(201);
+  const order=(await request(app).post('/api/v1/orders').set(own).set('Idempotency-Key',randomUUID()).send(body).expect(201)).body;
+
+  const busy=(await request(app).post('/api/v1/me/delete').set(own).send({password:'TestPassword123'}).expect(409)).body;
+  expect(busy.message).toContain('1 đơn hàng đang xử lý');
+  await request(app).post(`/api/v1/orders/${order.id}/cancel`).set(own).expect(200);
+  await request(app).post('/api/v1/me/delete').set(own).send({password:'wrong-password'}).expect(400);
+  await request(app).post('/api/v1/me/delete').set(own).send({password:'TestPassword123'}).expect(200);
+
+  await request(app).get('/api/v1/me').set(own).expect(401);
+  await request(app).post('/api/v1/auth/login').send({email,password:'TestPassword123'}).expect(401);
+  const [[row]]=await db.execute('SELECT name,email,phone,is_locked,deleted_at FROM users WHERE id=?',[signup.user.id]);
+  expect(row).toMatchObject({name:'Tài khoản đã xóa',email:`deleted-${signup.user.id}@deleted.invalid`,phone:null,is_locked:1});
+  expect(row.deleted_at).not.toBeNull();
+  for (const table of ['user_addresses','wishlists','notifications']) {
+    const [[left]]=await db.execute(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id=?`,[signup.user.id]);
+    expect(left.n).toBe(0);
+  }
+  const [[kept]]=await db.execute('SELECT COUNT(*) AS n FROM orders WHERE user_id=?',[signup.user.id]);
+  expect(kept.n).toBe(1);
+
+  const admin={Authorization:`Bearer ${adminToken}`};
+  const listed=(await request(app).get('/api/v1/admin/users?search=deleted-').set(admin).expect(200)).body.data;
+  expect(listed.find(user=>user.id===signup.user.id)).toMatchObject({is_deleted:true});
+  await request(app).patch(`/api/v1/admin/users/${signup.user.id}`).set(admin).send({is_locked:false}).expect(409);
+  await request(app).post('/api/v1/me/delete').set(admin).send({password:'TestPassword123'}).expect(409);
+  // The email is free again for a new account.
+  await request(app).post('/api/v1/auth/register').send({name:'Khách quay lại',email,password:'TestPassword123'}).expect(201);
+});
+
+test('the profile keeps birthday, gender and a photo, and sums up orders', async () => {
+  const signup=(await request(app).post('/api/v1/auth/register').send({name:'Khách hồ sơ',email:'profile@charmpion.test',password:'TestPassword123'}).expect(201)).body;
+  const own={Authorization:`Bearer ${signup.token}`};
+  expect(signup.user).toMatchObject({birthday:null,gender:null,avatar_url:null});
+  expect(signup.user.created_at).toBeTruthy();
+
+  let me=(await request(app).patch('/api/v1/me').set(own).send({name:'Khách hồ sơ',phone:'0901234567',birthday:'2001-02-28',gender:'female'}).expect(200)).body;
+  expect(me).toMatchObject({birthday:'2001-02-28',gender:'female',phone:'0901234567'});
+  // Leaving birthday and gender out keeps them; null clears them.
+  me=(await request(app).patch('/api/v1/me').set(own).send({name:'Tên mới',phone:''}).expect(200)).body;
+  expect(me).toMatchObject({name:'Tên mới',birthday:'2001-02-28',gender:'female',phone:null});
+  await request(app).patch('/api/v1/me').set(own).send({name:'Tên mới',phone:'',birthday:'2001-02-30'}).expect(400);
+  await request(app).patch('/api/v1/me').set(own).send({name:'Tên mới',phone:'',birthday:'2999-01-01'}).expect(400);
+  await request(app).patch('/api/v1/me').set(own).send({name:'Tên mới',phone:'',gender:'robot'}).expect(400);
+  me=(await request(app).patch('/api/v1/me').set(own).send({name:'Tên mới',phone:'',birthday:null,gender:null}).expect(200)).body;
+  expect(me).toMatchObject({birthday:null,gender:null});
+
+  const png=Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000','hex');
+  const first=(await request(app).post('/api/v1/me/avatar').set(own).attach('image',png,'me.png').expect(200)).body.avatar_url;
+  expect(first).toMatch(/^\/uploads\/[a-f0-9]{32}\.png$/);
+  const second=(await request(app).post('/api/v1/me/avatar').set(own).attach('image',png,'me.png').expect(200)).body.avatar_url;
+  expect(second).not.toBe(first);
+  expect(fs.existsSync(path.join(uploadDir,path.basename(first)))).toBe(false);
+  await request(app).post('/api/v1/me/avatar').set(own).attach('image',Buffer.from('not an image'),'x.png').expect(415);
+  expect((await request(app).delete('/api/v1/me/avatar').set(own).expect(200)).body.avatar_url).toBeNull();
+  expect(fs.existsSync(path.join(uploadDir,path.basename(second)))).toBe(false);
+
+  const order=(await request(app).post('/api/v1/orders').set(own).set('Idempotency-Key',randomUUID()).send(body).expect(201)).body;
+  let summary=(await request(app).get('/api/v1/me/summary').set(own).expect(200)).body;
+  expect(summary).toMatchObject({order_count:1,total_spent:0,to_review_count:0,wishlist_count:0,review_count:0});
+  expect(summary.orders.pending).toBe(1);
+  const admin={Authorization:`Bearer ${adminToken}`};
+  for (const status of ['confirmed','packing','shipping']) await request(app).patch(`/api/v1/admin/orders/${order.id}/status`).set(admin).send({status}).expect(200);
+  await request(app).post(`/api/v1/orders/${order.id}/received`).set(own).expect(200);
+  summary=(await request(app).get('/api/v1/me/summary').set(own).expect(200)).body;
+  expect(summary.orders).toMatchObject({pending:0,completed:1});
+  expect(summary.total_spent).toBe(Number(order.total_amount));
+  expect(summary.to_review_count).toBe(1);
+  await request(app).post('/api/v1/products/1/reviews').set(own).send({rating:5,comment:'Rất xinh'}).expect(201);
+  summary=(await request(app).get('/api/v1/me/summary').set(own).expect(200)).body;
+  expect(summary).toMatchObject({to_review_count:0,review_count:1});
+  const reviews=(await request(app).get('/api/v1/products/1/reviews').expect(200)).body.data;
+  expect(reviews.find(review=>review.user_name==='Tên mới')).toHaveProperty('user_avatar',null);
+});
+
+test('validation errors are worded in Vietnamese for customers', async () => {
+  const empty=(await request(app).post('/api/v1/checkout/quote').set(headers()).send({items:[]}).expect(400)).body;
+  expect(empty.errors[0].message).toBe('Danh sách đang trống.');
+  const gender=(await request(app).patch('/api/v1/me').set(headers()).send({name:'Khách A',phone:'',gender:'robot'}).expect(400)).body;
+  expect(gender.errors[0].message).toBe('Giá trị không hợp lệ.');
+  for (const error of [...empty.errors, ...gender.errors]) expect(error.message).not.toMatch(/Invalid|Expected|Required|must/);
+});

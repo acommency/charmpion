@@ -1,7 +1,8 @@
 param(
     [switch]$Rebuild,
     [switch]$NoOpen,
-    [switch]$BackendOnly
+    [switch]$BackendOnly,
+    [switch]$Admin
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,23 +57,53 @@ $catalog = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/v1/products' -Timeo
 Write-Host ("API ready. Products: " + $catalog.data.Count)
 if ($BackendOnly) { return }
 
-$webIndex = Join-Path $projectRoot 'frontend\build\web\index.html'
-if ($Rebuild -or -not (Test-Path -LiteralPath $webIndex)) {
-    $env:CI = 'true'
-    $env:PUB_CACHE = Join-Path $projectRoot '.local\pub-cache'
-    Push-Location (Join-Path $projectRoot 'frontend')
-    try {
-        & (Join-Path $projectRoot '.local\flutter\bin\flutter.bat') build web --dart-define=API_URL=http://localhost:3000/api/v1
-        if ($LASTEXITCODE -ne 0) { throw 'Flutter web build failed.' }
-    } finally {
-        Pop-Location
+# Two web apps from one Flutter project: the shop (lib/main.dart, port 8080)
+# and the admin app (lib/main_admin.dart, port 8081). Icon fonts are not
+# subset because Windows Smart App Control blocks Flutter's font-subset tool.
+$flutter = Join-Path $projectRoot '.local\flutter\bin\flutter.bat'
+$frontend = Join-Path $projectRoot 'frontend'
+$builds = @(
+    @{ Index = Join-Path $frontend 'build\web\index.html'; Arguments = @('build', 'web', '--no-tree-shake-icons', '--dart-define=API_URL=http://localhost:3000/api/v1', '--dart-define=ADMIN_URL=http://localhost:8081') },
+    @{ Index = Join-Path $frontend 'build\web_admin\index.html'; Arguments = @('build', 'web', '--no-tree-shake-icons', '-t', 'lib/main_admin.dart', '-o', (Join-Path $frontend 'build\web_admin'), '--dart-define=API_URL=http://localhost:3000/api/v1', '--dart-define=SHOP_URL=http://localhost:8080') }
+)
+foreach ($build in $builds) {
+    if ($Rebuild -or -not (Test-Path -LiteralPath $build.Index)) {
+        $env:CI = 'true'
+        $env:PUB_CACHE = Join-Path $projectRoot '.local\pub-cache'
+        Push-Location $frontend
+        # Build warnings go to stderr; when output is redirected, PowerShell would
+        # otherwise stop on them. The exit code decides whether the build failed.
+        $previousPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $flutter @($build.Arguments)
+            if ($LASTEXITCODE -ne 0) { throw 'Flutter web build failed.' }
+        } finally {
+            $ErrorActionPreference = $previousPreference
+            Pop-Location
+        }
     }
 }
 
+# A web server started before the admin app existed serves only the shop;
+# restart it so that it serves both.
+if ((Test-LocalPort 8080) -and -not (Test-LocalPort 8081)) {
+    $listener = Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($listener) {
+        $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)"
+        if ($process.CommandLine -like '*serve-web.cjs*') {
+            Stop-Process -Id $listener.OwningProcess -Confirm:$false
+            for ($attempt = 0; $attempt -lt 20 -and (Test-LocalPort 8080); $attempt++) { Start-Sleep -Milliseconds 250 }
+        }
+    }
+}
 if (-not (Test-LocalPort 8080)) {
     Start-Process -FilePath $nodeExe -ArgumentList 'scripts/serve-web.cjs' -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'web.out.log') -RedirectStandardError (Join-Path $logRoot 'web.err.log') | Out-Null
     Wait-LocalPort 8080
+    Wait-LocalPort 8081
 }
 Assert-LocalService 'http://127.0.0.1:8080/__charmpion_health' 'charmpion-web'
+Assert-LocalService 'http://127.0.0.1:8081/__charmpion_health' 'charmpion-admin'
 Write-Host 'Charmpion is running: http://localhost:8080' -ForegroundColor Green
-if (-not $NoOpen) { Start-Process 'http://localhost:8080' }
+Write-Host 'Admin: http://localhost:8081' -ForegroundColor Green
+if (-not $NoOpen) { Start-Process $(if ($Admin) { 'http://localhost:8081' } else { 'http://localhost:8080' }) }

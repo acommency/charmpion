@@ -266,8 +266,8 @@ class _AdminOrderDetailPageState extends State<AdminOrderDetailPage> {
       await _update(() =>
           api.saveShipment(widget.id, carrier.text.trim(), code.text.trim()));
     }
-    carrier.dispose();
-    code.dispose();
+    // The controllers are left to GC: the dialog's fields are still on screen
+    // while it animates out, and disposing them now can throw.
   }
 
   @override
