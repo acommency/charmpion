@@ -16,3 +16,4 @@ frontend/android/app/google-services.json
 .idea/
 .vscode/
 backend/uploads/
+.claude/
